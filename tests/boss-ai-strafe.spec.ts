@@ -146,44 +146,89 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     expect(mockBoss.currentAttack?.name).toBe(BOSS_ATTACKS.downward.name);
   });
 
-  test('Frame-1 Punish: Respects punishHealWithJump configuration', () => {
+  test('Frame-1 Punish: Punishes healing with jump only when player is within valid jump range and arc', () => {
     const mockBoss: any = {
       state: 'idle',
       stateTimer: 0,
       group: new THREE.Group(),
       rawClips: [],
-      distanceTo: () => 5.5,
+      distanceTo: (p: THREE.Vector3) => mockBoss.group.position.distanceTo(p),
       faceTarget: () => {},
       updateLocomotionWeights: () => {},
       startAttackAction: () => {},
       endAttackAction: () => {},
     };
+    mockBoss.group.rotation.y = 0; // facing -Z
 
     const ai = new BossAI(mockBoss);
     ai.attackCooldown = 2.5;
     ai.pushSubgoal({ type: 'STRAFE_INSPECT', duration: 2.5 });
 
-    const playerSnapshot: PlayerCombatSnapshot = {
-      position: new THREE.Vector3(0, 0, 5.5),
+    // 1. Out of jump range (12m > 8.2m): does NOT waste jump punish
+    ai.update(0.016, {
+      position: new THREE.Vector3(0, 0, -12.0),
       velocity: new THREE.Vector3(),
-      isHealing: true, // FRAME 1 HEALING DETECTED
+      isHealing: true,
       isAttacking: false,
       isStaggered: false,
-    };
-
-    // By default (punishHealWithJump = false), drinking does not interrupt strafing:
-    ai.update(0.016, playerSnapshot);
+    });
     expect(ai.getCurrentSubgoal()?.type).toBe('STRAFE_INSPECT');
-    expect(ai.attackCooldown).toBeCloseTo(2.5 - 0.016, 2);
 
-    // When explicitly enabled in BOSS_CONFIG:
-    BOSS_CONFIG.punishHealWithJump = true;
-    ai.update(0.016, playerSnapshot);
+    // 2. Behind boss back (+Z while facing -Z): does NOT blindly jump forward
+    ai.update(0.016, {
+      position: new THREE.Vector3(0, 0, 5.5),
+      velocity: new THREE.Vector3(),
+      isHealing: true,
+      isAttacking: false,
+      isStaggered: false,
+    });
+    expect(ai.getCurrentSubgoal()?.type).toBe('STRAFE_INSPECT');
+
+    // 3. In front & within jump range (-5.5m): triggers Leaping Wrath punish!
+    expect(BOSS_CONFIG.punishHealWithJump).toBe(true);
+    ai.update(0.016, {
+      position: new THREE.Vector3(0, 0, -5.5),
+      velocity: new THREE.Vector3(),
+      isHealing: true,
+      isAttacking: false,
+      isStaggered: false,
+    });
     expect(ai.attackCooldown).toBe(0);
     expect(ai.goalStack.length).toBe(1);
     expect(ai.getCurrentSubgoal()?.type).toBe('ATTACK');
     expect(ai.getCurrentSubgoal()?.attack?.name).toBe(BOSS_ATTACKS.jump.name);
-    BOSS_CONFIG.punishHealWithJump = false; // Reset to false
+  });
+
+  test('Boss refuses to start directional attacks when player is behind its back', () => {
+    let attackStarted = false;
+    let faceCalled = false;
+    const mockBoss: any = {
+      state: 'idle',
+      stateTimer: 0,
+      isPhase2: false,
+      group: new THREE.Group(),
+      rawClips: [],
+      distanceTo: (p: THREE.Vector3) => mockBoss.group.position.distanceTo(p),
+      faceTarget: () => { faceCalled = true; },
+      updateLocomotionWeights: () => {},
+      startAttackAction: () => { attackStarted = true; },
+      endAttackAction: () => {},
+    };
+    mockBoss.group.rotation.y = 0; // facing -Z
+
+    const ai = new BossAI(mockBoss);
+    ai.pushSubgoal({ type: 'STRAFE_INSPECT', duration: 2.0, timer: 1.0, strafeDir: 1 });
+    // Player is directly behind boss (+Z at 2.5m)
+    ai.update(0.016, {
+      position: new THREE.Vector3(0, 0, 2.5),
+      velocity: new THREE.Vector3(),
+      isHealing: false,
+      isAttacking: false,
+      isStaggered: false,
+    });
+
+    expect(attackStarted).toBe(false);
+    expect(faceCalled).toBe(true);
   });
 
   test('Short raycaster / arena boundary inverts strafeDir when obstacle is hit', () => {

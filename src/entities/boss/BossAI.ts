@@ -49,8 +49,10 @@ export const BOSS_CONFIG = {
     kick: 0.0,
   },
 
-  // 8. Heal Punish Behavior (Set true to automatically interrupt drink with jump attack)
-  punishHealWithJump: false,
+  // 8. Heal Punish Behavior (punish player healing with jump slam when within valid jump range)
+  punishHealWithJump: true,
+  jumpPunishMinRange: 2.8,
+  jumpPunishMaxRange: 8.2,
 };
 
 export const FULL_BODY_EXEMPT_CLIPS = new Set(['attack_jump', 'attack_360']);
@@ -216,9 +218,15 @@ export class BossAI {
       (this.getCurrentSubgoal()?.type === 'STRAFE_INSPECT' || this.getCurrentSubgoal()?.type === 'APPROACH');
 
     if (BOSS_CONFIG.punishHealWithJump && isStrafeOrApproach && player.isHealing) {
+      const dist = b.distanceTo(player.position);
+      const inJumpRange =
+        dist >= BOSS_CONFIG.jumpPunishMinRange && dist <= BOSS_CONFIG.jumpPunishMaxRange;
+      if (!inJumpRange || !this.isFacingTarget(player.position, 0.95)) {
+        return false;
+      }
       this.clearGoalStack();
       this.attackCooldown = 0;
-      const punishAttack = BOSS_ATTACKS.jump; // fast gap-closing punish lunge (7m forward impulse, 6m range)
+      const punishAttack = BOSS_ATTACKS.jump; // fast gap-closing punish lunge
       this.pushSubgoal({
         type: 'ATTACK',
         attack: punishAttack,
@@ -364,13 +372,27 @@ export class BossAI {
 
         const dist = b.distanceTo(player.position);
 
-        // If player pushes in close during strafe (< 3.2m), respond with counter combo
+        // If player pushes in close during strafe (< 3.2m), respond only if facing player (or spin360 in Phase 2)
         if (dist <= 3.2 && activeSubgoal.timer >= 0.5) {
-          this.goalStack.pop();
-          const opener = Math.random() < 0.4 ? BOSS_ATTACKS.kick : BOSS_ATTACKS.combo;
-          const followup = b.isPhase2 ? BOSS_ATTACKS.spin360 : BOSS_ATTACKS.downward;
-          this.queueCombo(opener, followup);
-          return;
+          if (this.isFacingTarget(player.position, 0.42)) {
+            this.goalStack.pop();
+            const opener = Math.random() < 0.28 ? BOSS_ATTACKS.kick : BOSS_ATTACKS.combo;
+            const followup = b.isPhase2 ? BOSS_ATTACKS.spin360 : BOSS_ATTACKS.downward;
+            this.queueCombo(opener, followup);
+            return;
+          } else if (b.isPhase2) {
+            this.goalStack.pop();
+            this.startAttack(BOSS_ATTACKS.spin360);
+            return;
+          }
+          // Otherwise keep strafing/turning to face player before committing to a swing
+        }
+
+        // If player is behind boss (> ~40 deg off-axis), stop strafing sideways and turn around to face them
+        if (!this.isFacingTarget(player.position, 0.70)) {
+          b.faceTarget(player.position, this.maxTurnRate, dt, false);
+          b.updateLocomotionWeights(dt, 0, 0);
+          break;
         }
 
         // 1. Capped turn rate: lock yaw onto player without turn-clip chatter during active strafing
@@ -470,7 +492,15 @@ export class BossAI {
         if (dist <= prefDist || activeSubgoal.timer >= maxTime) {
           this.goalStack.pop();
           if (this.goalStack.length === 0) {
-            if (dist > 3.6) {
+            if (!this.isFacingTarget(player.position, 0.42)) {
+              // Player slipped behind/flanked: turn to face before starting a directional swing (or spin360 if Phase 2 close)
+              if (b.isPhase2 && dist <= 3.5) {
+                this.startAttack(BOSS_ATTACKS.spin360);
+              } else {
+                b.state = 'idle';
+                b.faceTarget(player.position, this.maxTurnRate, dt, false);
+              }
+            } else if (dist > 3.6) {
               this.startAttack(BOSS_ATTACKS.jump);
             } else {
               const roll = Math.random();
@@ -568,10 +598,17 @@ export class BossAI {
         if (dist <= maxDist) {
           this.popSubgoal();
           const followup = this.getCurrentSubgoal();
-          if (followup && followup.type === 'ATTACK' && followup.attack) {
+          if (
+            followup &&
+            followup.type === 'ATTACK' &&
+            followup.attack &&
+            (followup.attack.animationClip === 'attack_360' || this.isFacingTarget(playerPos, 0.55))
+          ) {
             // Direct smooth crossfade from Hit 1 recovery into Hit 2 windup without popping back to idle
             this.startAttack(followup.attack);
             return;
+          } else {
+            this.clearGoalStack();
           }
         } else {
           this.clearGoalStack();
