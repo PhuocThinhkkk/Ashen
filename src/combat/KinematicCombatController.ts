@@ -37,6 +37,7 @@ export class KinematicCombatController {
 
   // Root Motion extraction
   public pendingRootMotionDelta = new THREE.Vector3();
+  private jumpTargetDistance = BOSS_CONFIG.impulses.jump;
 
   // Internals
   public mixer: THREE.AnimationMixer;
@@ -181,6 +182,7 @@ export class KinematicCombatController {
     this.isAttacking = false;
     this.isTrailActive = false;
     this.activeSwingIndex = -1;
+    this.jumpTargetDistance = BOSS_CONFIG.impulses.jump;
 
     // Set target hitbox bone (Kick targets LeftFoot, melee attacks target RightHand)
     if (nextConfig?.hitbox?.boneName === 'mixamorig:LeftFoot') {
@@ -206,7 +208,16 @@ export class KinematicCombatController {
     this.prevTime = 0;
     this.firedTriggers.clear();
     this.pendingRootMotionDelta.set(0, 0, 0);
+    this.jumpTargetDistance = BOSS_CONFIG.impulses.jump;
     this.activeHitboxBone = this.rightHandBone;
+  }
+
+  public setJumpTargetDistance(distance: number): void {
+    this.jumpTargetDistance = THREE.MathUtils.clamp(
+      distance,
+      BOSS_CONFIG.jumpMinDistance,
+      BOSS_CONFIG.impulses.jump,
+    );
   }
 
   /**
@@ -283,7 +294,8 @@ export class KinematicCombatController {
         ).normalize();
 
         const deltaDist =
-          this.evalJumpDisplacement(time, cfg) - this.evalJumpDisplacement(prevAnimTime, cfg);
+          this.evalJumpDisplacement(time, cfg, this.jumpTargetDistance) -
+          this.evalJumpDisplacement(prevAnimTime, cfg, this.jumpTargetDistance);
         if (deltaDist > 0) {
           this.pendingRootMotionDelta.addScaledVector(forward, deltaDist);
         }
@@ -301,7 +313,11 @@ export class KinematicCombatController {
    * Computes deterministic cumulative forward travel (in meters) at clip timestamp animTimeSec
    * for attack_jump, normalized to BOSS_CONFIG.impulses.jump so Phase 1 and Phase 2 match identically.
    */
-  private evalJumpDisplacement(animTimeSec: number, cfg: KinematicActionConfig): number {
+  private evalJumpDisplacement(
+    animTimeSec: number,
+    cfg: KinematicActionConfig,
+    targetDistance = BOSS_CONFIG.impulses.jump,
+  ): number {
     const windupPhase = cfg.phases.find((p) => p.type === 'Windup');
     const airbornePhase = cfg.phases.find((p) => p.type === 'Airborne');
     const fps = cfg.fps || 60;
@@ -321,7 +337,7 @@ export class KinematicCombatController {
     const maxRawRun = runDur * 0.5 * (v0 + v1);
     const maxRawAir = airDur * vAir;
     const rawTotal = maxRawRun + maxRawAir;
-    const scale = rawTotal > 1e-4 ? BOSS_CONFIG.impulses.jump / rawTotal : 1.0;
+    const scale = rawTotal > 1e-4 ? targetDistance / rawTotal : 1.0;
 
     const uRun = THREE.MathUtils.clamp((animTimeSec - runStartT) / runDur, 0, 1);
     const dRun = runDur * (v0 * uRun + 0.5 * (v1 - v0) * uRun * uRun);

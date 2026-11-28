@@ -12,9 +12,10 @@ import {
   applyWeaponSocketTransform,
 } from '../combat/WeaponSocketConfig';
 import type { WeaponBladeSegment, BodyCapsule } from '../combat/WeaponCollisionSystem';
-import { BossAI, type PlayerCombatSnapshot } from './boss/BossAI';
+import { BossAI, BOSS_CONFIG, type PlayerCombatSnapshot } from './boss/BossAI';
 import { BossWeapon } from './boss/BossWeapon';
 import { BossCombatResolver } from './boss/combat/BossCombatResolver';
+import { BossTwoHandIK } from './boss/BossTwoHandIK';
 
 export type BossState =
   | 'idle'
@@ -92,7 +93,9 @@ export class BossCharacter {
 
   // Weapon & Material
   public readonly weapon = new BossWeapon();
+  public readonly twoHandIK = new BossTwoHandIK();
   public handBone: THREE.Object3D | null = null;
+  private readonly ikGripScratch = new THREE.Vector3();
 
   public get greatswordGroup(): THREE.Group {
     return this.weapon.greatswordGroup;
@@ -200,6 +203,7 @@ export class BossCharacter {
       });
       this.modelScene = null;
       this.handBone = null;
+      this.twoHandIK.clear();
     }
 
     // 3. Ensure Weapon (lower_orc_great_sword.glb) is loaded
@@ -276,6 +280,7 @@ export class BossCharacter {
     // 7. Setup Kinematic Combat Controller & bind armature
     this.kinematicController = new KinematicCombatController(this.mixer);
     this.kinematicController.bindArmature(this.modelScene);
+    this.twoHandIK.bindArmature(this.modelScene);
     this.updateKinematicCallbacks();
 
     if (this.kinematicController.leftFootBone) {
@@ -312,7 +317,7 @@ export class BossCharacter {
       this.turnLeftAction.enabled = true;
       this.turnLeftAction.setLoop(THREE.LoopRepeat, Infinity);
       this.turnLeftAction.clampWhenFinished = false;
-      this.turnLeftAction.setEffectiveTimeScale(1.15);
+      this.turnLeftAction.setEffectiveTimeScale(1.0);
       this.turnLeftAction.setEffectiveWeight(0.0);
       this.turnLeftAction.play();
     }
@@ -325,7 +330,7 @@ export class BossCharacter {
       this.turnRightAction.enabled = true;
       this.turnRightAction.setLoop(THREE.LoopRepeat, Infinity);
       this.turnRightAction.clampWhenFinished = false;
-      this.turnRightAction.setEffectiveTimeScale(1.15);
+      this.turnRightAction.setEffectiveTimeScale(1.0);
       this.turnRightAction.setEffectiveWeight(0.0);
       this.turnRightAction.play();
     }
@@ -587,6 +592,13 @@ export class BossCharacter {
       } else {
         this.turnLeftAction.enabled = true;
         if (!this.turnLeftAction.isRunning()) this.turnLeftAction.play();
+        if (this.walkForwardAction) {
+          const fwdDur = this.walkForwardAction.getClip().duration;
+          const tDur = this.turnLeftAction.getClip().duration;
+          if (fwdDur > 0 && tDur > 0) {
+            this.turnLeftAction.time = ((this.walkForwardAction.time % fwdDur) / fwdDur) * tDur;
+          }
+        }
         this.turnLeftAction.setEffectiveWeight(w);
       }
     }
@@ -598,6 +610,13 @@ export class BossCharacter {
       } else {
         this.turnRightAction.enabled = true;
         if (!this.turnRightAction.isRunning()) this.turnRightAction.play();
+        if (this.walkForwardAction) {
+          const fwdDur = this.walkForwardAction.getClip().duration;
+          const tDur = this.turnRightAction.getClip().duration;
+          if (fwdDur > 0 && tDur > 0) {
+            this.turnRightAction.time = ((this.walkForwardAction.time % fwdDur) / fwdDur) * tDur;
+          }
+        }
         this.turnRightAction.setEffectiveWeight(w);
       }
     }
@@ -819,8 +838,19 @@ export class BossCharacter {
     if (this.hasTriggeredGroundSlam) return;
     this.hasTriggeredGroundSlam = true;
 
-    const fwd = new THREE.Vector3(-Math.sin(this.group.rotation.y), 0, -Math.cos(this.group.rotation.y));
-    const slamPos = customPos || this.group.position.clone().addScaledVector(fwd, 2.2);
+    let slamPos: THREE.Vector3;
+    if (customPos) {
+      slamPos = customPos.clone();
+    } else if (this.weapon.bladeBaseLocator.parent && this.weapon.bladeTipLocator.parent) {
+      this.weapon.bladeBaseLocator.updateMatrixWorld(true);
+      this.weapon.bladeTipLocator.updateMatrixWorld(true);
+      const base = this.weapon.bladeBaseLocator.getWorldPosition(this.trailBaseScratch);
+      const tip = this.weapon.bladeTipLocator.getWorldPosition(this.trailTipScratch);
+      slamPos = base.clone().lerp(tip, 0.5);
+    } else {
+      const fwd = new THREE.Vector3(-Math.sin(this.group.rotation.y), 0, -Math.cos(this.group.rotation.y));
+      slamPos = this.group.position.clone().addScaledVector(fwd, BOSS_CONFIG.jumpSlamForwardOffset);
+    }
     slamPos.y = 0;
 
     this.vfxSystem?.triggerGroundSlam(slamPos);
@@ -1036,6 +1066,18 @@ export class BossCharacter {
         this.group.position.add(rootMotionDelta);
       }
     }
+    if (this.handBone) {
+      this.handBone.updateMatrixWorld(true);
+      this.greatswordGroup.updateMatrixWorld(true);
+      this.weapon.leftHandGripLocator.getWorldPosition(this.ikGripScratch);
+      const shouldHoldTwoHanded =
+        this.currentAttack === null &&
+        this.state !== 'dead' &&
+        this.state !== 'stagger' &&
+        this.state !== 'phaseTransition' &&
+        this.isLocomotionActive;
+      this.twoHandIK.update(delta, this.ikGripScratch, shouldHoldTwoHanded);
+    }
     if (this.modelScene) {
       this.modelScene.updateMatrixWorld(true);
     }
@@ -1223,7 +1265,19 @@ export class BossCharacter {
     this.playAction('special', 0.25, THREE.LoopOnce, true, 1.0);
   }
 
-  public faceTarget(targetPos: THREE.Vector3, turnRateOrMaxTurnRate: number, delta?: number): void {
+  public getLeftHandGripDistance(): number {
+    if (!this.handBone) return 0;
+    this.weapon.leftHandGripLocator.updateMatrixWorld(true);
+    this.weapon.leftHandGripLocator.getWorldPosition(this.ikGripScratch);
+    return this.twoHandIK.getLastPalmToGripDistance(this.ikGripScratch);
+  }
+
+  public faceTarget(
+    targetPos: THREE.Vector3,
+    turnRateOrMaxTurnRate: number,
+    delta?: number,
+    isActivelyMoving = false,
+  ): void {
     // Full-body attacks, staggers, and death do not spin in place without turn animations
     if (this.currentAttack !== null || this.state === 'stagger' || this.state === 'dead') {
       this.setTurnDirection(null);
@@ -1238,14 +1292,48 @@ export class BossCharacter {
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
 
-    const turnThreshold = 0.08; // ~4.6 degrees deadzone
-    if (diff > turnThreshold) {
-      this.setTurnDirection('left');
-    } else if (diff < -turnThreshold) {
-      this.setTurnDirection('right');
-    } else {
+    const absDiff = Math.abs(diff);
+
+    // While actively strafing or walking forward, rotate root smoothly without triggering
+    // conflicting turn_left/turn_right stride clips unless the player flanks sharply (> 40 deg).
+    if (isActivelyMoving && absDiff <= 0.70) {
       this.setTurnDirection(null);
+      if (absDiff > 0.015) {
+        if (delta !== undefined) {
+          const maxStep = turnRateOrMaxTurnRate * delta;
+          this.group.rotation.y += Math.sign(diff) * Math.min(absDiff, maxStep);
+        } else {
+          this.group.rotation.y += diff * Math.min(1.0, turnRateOrMaxTurnRate);
+        }
+      }
       return;
+    }
+
+    // Schmitt-trigger hysteresis when stationary/wide-flanked prevents 60Hz clip-chatter twitching
+    const enterThreshold = 0.20; // ~11.5 deg to start turn clip
+    const exitThreshold = 0.05;  // ~2.9 deg to finish turn clip
+    if (this.turnDirection === null) {
+      if (diff > enterThreshold) {
+        this.setTurnDirection('left');
+      } else if (diff < -enterThreshold) {
+        this.setTurnDirection('right');
+      } else {
+        return;
+      }
+    } else if (this.turnDirection === 'left') {
+      if (diff < -enterThreshold) {
+        this.setTurnDirection('right');
+      } else if (diff <= exitThreshold) {
+        this.setTurnDirection(null);
+        return;
+      }
+    } else {
+      if (diff > enterThreshold) {
+        this.setTurnDirection('left');
+      } else if (diff >= -exitThreshold) {
+        this.setTurnDirection(null);
+        return;
+      }
     }
 
     // Strictly sync yaw rotation to active turn animation weight
@@ -1259,7 +1347,7 @@ export class BossCharacter {
 
     if (delta !== undefined) {
       const maxStep = turnRateOrMaxTurnRate * delta * syncScale;
-      const step = Math.sign(diff) * Math.min(Math.abs(diff), maxStep);
+      const step = Math.sign(diff) * Math.min(absDiff, maxStep);
       this.group.rotation.y += step;
     } else {
       this.group.rotation.y += diff * Math.min(1.0, turnRateOrMaxTurnRate) * syncScale;

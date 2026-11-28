@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { checkAttackHit } from '../combat/HitDetection';
 import { WeaponCollisionSystem, type WeaponBladeSegment } from '../combat/WeaponCollisionSystem';
+import { BOSS_ATTACKS } from '../combat/FrameCombat';
+import { BOSS_CONFIG } from '../entities/boss/BossAI';
 import type { PlayerCharacter } from '../entities/PlayerCharacter';
 import type { BossCharacter } from '../entities/BossCharacter';
 import type { RemotePlayerProxy } from '../network/RemotePlayerProxy';
@@ -218,7 +220,7 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
 
     if (isKick) {
       const footPos = boss.getFootLocation();
-      const footRes = WeaponCollisionSystem.testSphereToBody(footPos, 0.48, playerCapsule);
+      const footRes = WeaponCollisionSystem.testSphereToBody(footPos, 0.56, playerCapsule);
       sweptHit = footRes.hit;
       sweptContact = footRes.contactPoint;
     } else {
@@ -282,4 +284,60 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
       }
     }
   }
+}
+
+/**
+ * Resolves ground-slam AoE damage when Malakhor's jump slam strikes the arena floor.
+ * Respects player roll i-frames, vertical jump clearance, and boss.hasHitCurrentSwing (no double hit).
+ */
+export function resolveGroundSlamAoe(
+  ctx: CollisionResolverContext,
+  slamPos: THREE.Vector3,
+  aoeRadius = BOSS_CONFIG.jumpSlamAoeRadius,
+): boolean {
+  const { player, boss, vfx, audio, hud, cameraRig, settingsManager, profiler, projectToScreen, setHitstop } = ctx;
+  if (boss.hasHitCurrentSwing || player.state === 'dead' || player.isInvulnerable) {
+    return false;
+  }
+
+  const dx = player.group.position.x - slamPos.x;
+  const dz = player.group.position.z - slamPos.z;
+  const horizDist = Math.hypot(dx, dz) - player.radius;
+  const withinRadius = horizDist <= aoeRadius;
+  const withinHeight = player.group.position.y < 1.35;
+
+  if (!withinRadius || !withinHeight) {
+    return false;
+  }
+
+  const dmg = Math.round(BOSS_ATTACKS.jump.damage * 0.8);
+  const damageDealt = player.takeDamage(dmg, true);
+  boss.hasHitCurrentSwing = true;
+
+  if (!damageDealt) return false;
+
+  const screenPos = projectToScreen(player.group.position, 1.2);
+  hud.spawnDamageNumber(dmg, screenPos.x, screenPos.y, true);
+
+  const hitPoint = player.group.position.clone().add(new THREE.Vector3(0, 0.8, 0));
+  const hitDir = new THREE.Vector3(dx, 0.5, dz);
+  if (hitDir.lengthSq() < 1e-4) hitDir.set(0, 0.5, 1);
+  hitDir.normalize();
+
+  vfx.spawnBloodBurst(hitPoint, hitDir, true);
+  profiler.markCombatEvent('BOSS_GROUND_SLAM_HIT', { damage: dmg, dist: horizDist });
+
+  audio.hitConfirm(true);
+  audio.damageTaken(true, false);
+
+  if (settingsManager.data.vfx.cameraShake) {
+    cameraRig.addShake(0.45);
+  }
+  setHitstop(0.06);
+
+  if ((player.state as string) === 'dead') {
+    audio.deathStinger();
+    audio.stopBossMusic(1.5);
+  }
+  return true;
 }

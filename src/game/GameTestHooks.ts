@@ -141,6 +141,9 @@ export function installGameTestHooks(game: Game): void {
       lowerClip: g.boss.currentLowerActionName,
       turnDirection: g.boss.turnDirection,
       yaw: g.boss.group.rotation.y,
+      leftHandGripDistance: g.boss.getLeftHandGripDistance(),
+      twoHandIKWeight: g.boss.twoHandIK.gripWeight,
+      hitboxDebugVisible: g.hitboxDebugOverlay.isVisible,
       locomotionWeightSum:
         (g.boss.idleAction?.isRunning() ? g.boss.idleAction.getEffectiveWeight() : 0) +
         (g.boss.walkForwardAction?.isRunning() ? g.boss.walkForwardAction.getEffectiveWeight() : 0) +

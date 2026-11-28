@@ -96,8 +96,8 @@ export const BOSS_ATTACKS: Record<string, AttackDefinition> = {
   downward: {
     name: 'Downward Cleave',
     startup: 0.85,
-    active: 0.12,
-    recovery: 0.95,
+    active: 0.18,
+    recovery: 0.89,
     damage: 46,
     poiseDamage: 55,
     staminaCost: 0,
@@ -138,8 +138,8 @@ export const BOSS_ATTACKS: Record<string, AttackDefinition> = {
   spin360: {
     name: 'Ashen Maelstrom',
     startup: 0.92,
-    active: 0.16,
-    recovery: 1.00,
+    active: 0.24,
+    recovery: 0.92,
     damage: 38,
     poiseDamage: 45,
     staminaCost: 0,

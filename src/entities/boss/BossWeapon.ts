@@ -10,6 +10,7 @@ export class BossWeapon {
   public readonly bladeHitbox = new THREE.Object3D();
   public readonly bladeBaseLocator = new THREE.Object3D();
   public readonly bladeTipLocator = new THREE.Object3D();
+  public readonly leftHandGripLocator = new THREE.Object3D();
   public bladeMaterial: THREE.MeshStandardMaterial;
   public readonly defaultBladeColor = new THREE.Color(0xffffff);
 
@@ -27,12 +28,16 @@ export class BossWeapon {
     this.greatswordGroup.add(this.bladeHitbox);
 
     this.bladeBaseLocator.name = 'BossBladeBase';
-    this.bladeBaseLocator.position.set(0, 0.35, 0);
+    this.bladeBaseLocator.position.set(0, 0.25, 0);
     this.greatswordGroup.add(this.bladeBaseLocator);
 
     this.bladeTipLocator.name = 'BossBladeTip';
-    this.bladeTipLocator.position.set(0, 1.7, 0);
+    this.bladeTipLocator.position.set(0, 1.72, 0);
     this.greatswordGroup.add(this.bladeTipLocator);
+
+    this.leftHandGripLocator.name = 'BossLeftHandGrip';
+    this.leftHandGripLocator.position.set(0, -0.02, 0.03);
+    this.greatswordGroup.add(this.leftHandGripLocator);
   }
 
   public async ensureLoaded(): Promise<void> {
@@ -77,7 +82,7 @@ export class BossWeapon {
       this.bladeTipLocator.updateMatrixWorld(true);
       this.bladeBaseLocator.getWorldPosition(outBase);
       this.bladeTipLocator.getWorldPosition(outTip);
-      return { base: outBase, tip: outTip, radius: 0.22 };
+      return { base: outBase, tip: outTip, radius: 0.36 };
     }
     const fwd = new THREE.Vector3(
       -Math.sin(groupRotationY),
@@ -86,7 +91,7 @@ export class BossWeapon {
     );
     outBase.copy(groupPos).add(new THREE.Vector3(0, 1.2, 0));
     outTip.copy(outBase).addScaledVector(fwd, 2.5);
-    return { base: outBase, tip: outTip, radius: 0.22 };
+    return { base: outBase, tip: outTip, radius: 0.36 };
   }
 
   public resetMaterialColor(): void {

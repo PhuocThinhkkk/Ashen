@@ -31,6 +31,14 @@ export const BOSS_CONFIG = {
   jumpRunStartSpeed: 2.2, // Run-up acceleration start (m/s)
   jumpRunEndSpeed: 5.0,   // Run-up acceleration peak (m/s)
   jumpLeapSpeed: 9.32,    // Airborne forward leap speed (m/s)
+  jumpMinDistance: 2.8,   // Minimum jump leap distance for close-mid jump slams (m)
+  jumpAirSteerStartFrame: 56, // Airborne steering window start frame
+  jumpAirSteerEndFrame: 85,   // Airborne steering locks before descent/slam (~0.35s read window)
+  jumpAirMaxSteerDeg: 50,     // Max cumulative airborne yaw adjustment (degrees)
+  jumpAirTurnRateDegPerSec: 120,
+  jumpSlamAoeRadius: 2.6,     // Ground slam shockwave AoE radius (meters)
+  jumpSlamForwardOffset: 2.05,// Fallback forward slam center offset (meters)
+  approachPreferredDist: 2.65,// Close within true blade reach before melee swings
 
   // 7. Forward Lunge Impulses per Attack (meters) - locked to 0 for stationary non-jump attacks
   impulses: {
@@ -77,6 +85,10 @@ export class BossAI {
   private readonly raycaster = new THREE.Raycaster();
   public readonly preferredOrbitRadius = BOSS_CONFIG.preferredOrbitRadius;
   public readonly maxTurnRate = THREE.MathUtils.degToRad(BOSS_CONFIG.turnRateDegreesPerSec);
+  public adaptJumpDistanceToTarget = true;
+  private jumpAirSteerAccumRad = 0;
+  private isRadialClosing = false;
+  private isRadialBacking = false;
 
   constructor(boss: BossCharacter) {
     this.boss = boss;
@@ -88,6 +100,9 @@ export class BossAI {
     this.attackCooldown = 0;
     this.strafeDir = 1;
     this.isAttackActiveFrames = false;
+    this.jumpAirSteerAccumRad = 0;
+    this.isRadialClosing = false;
+    this.isRadialBacking = false;
   }
 
   public pushSubgoal(subgoal: BossSubgoal): void {
@@ -137,6 +152,7 @@ export class BossAI {
     b.hasTriggeredGroundSlam = false;
     b.telegraphGlow = 0;
     this.isAttackActiveFrames = false;
+    this.jumpAirSteerAccumRad = 0;
 
     const speedMod = b.isPhase2 ? BOSS_CONFIG.attackSpeedPhase2 : BOSS_CONFIG.attackSpeedPhase1;
     const clipName = attack.animationClip || 'attack_heavy';
@@ -243,39 +259,37 @@ export class BossAI {
   private evaluateNextGoalByDistance(dt: number, playerPos: THREE.Vector3): void {
     const b = this.boss;
     const dist = b.distanceTo(playerPos);
-    if (dist <= 6.0 && !this.isFacingTarget(playerPos, 0.40)) {
+    if (dist <= 6.2 && !this.isFacingTarget(playerPos, 0.28)) {
       // Turn to face player using synced Turn Left / Turn Right footwork before committing to a swing
       b.state = 'idle';
-      b.faceTarget(playerPos, this.maxTurnRate, dt);
+      b.faceTarget(playerPos, this.maxTurnRate, dt, false);
       b.updateLocomotionWeights(dt, 0, 0);
       return;
     }
-    if (dist <= 3.6) {
-      // Close range: combo
+    if (dist <= 3.1) {
+      // Close range (within actual blade reach): combo, downward, or kick
       b.stateTimer = 0;
-      const opener = Math.random() < 0.4 ? BOSS_ATTACKS.kick : BOSS_ATTACKS.combo;
+      const opener = Math.random() < 0.28 ? BOSS_ATTACKS.kick : BOSS_ATTACKS.combo;
       const followup = b.isPhase2 && Math.random() < 0.5 ? BOSS_ATTACKS.spin360 : BOSS_ATTACKS.downward;
       this.queueCombo(opener, followup);
-    } else if (dist <= 6.0) {
-      // Mid range: approach or combo
+    } else if (dist <= 6.2) {
+      // Mid range: close the gap into true swing reach or punish with Leaping Wrath jump slam
       b.stateTimer = 0;
-      if (b.isPhase2 && Math.random() < 0.35) {
-        this.startAttack(BOSS_ATTACKS.spin360);
-      } else if (Math.random() < 0.5) {
+      if (Math.random() < 0.38) {
+        this.startAttack(BOSS_ATTACKS.jump);
+      } else {
         this.pushSubgoal({
           type: 'APPROACH',
           duration: 2.2,
           timer: 0,
-          preferredDistance: 3.2,
+          preferredDistance: BOSS_CONFIG.approachPreferredDist,
         });
-      } else {
-        this.queueCombo(BOSS_ATTACKS.combo, BOSS_ATTACKS.downward);
       }
     } else {
-      // Long range (> 6m): deliberate observation & turn alignment before approaching
+      // Long range (> 6.2m): deliberate observation & turn alignment before approaching or leaping
       b.stateTimer += dt;
       b.state = 'idle';
-      b.faceTarget(playerPos, this.maxTurnRate, dt);
+      b.faceTarget(playerPos, this.maxTurnRate, dt, false);
       b.updateLocomotionWeights(dt, 0, 0);
       const idleLimit = b.isPhase2 ? 0.55 : 0.85;
       if (b.stateTimer >= idleLimit) {
@@ -287,7 +301,7 @@ export class BossAI {
             type: 'APPROACH',
             duration: 2.5,
             timer: 0,
-            preferredDistance: 3.5,
+            preferredDistance: BOSS_CONFIG.approachPreferredDist,
           });
         }
       }
@@ -359,16 +373,28 @@ export class BossAI {
           return;
         }
 
-        // 1. Capped turn rate: lock yaw onto player
-        b.faceTarget(player.position, this.maxTurnRate, dt);
+        // 1. Capped turn rate: lock yaw onto player without turn-clip chatter during active strafing
+        b.faceTarget(player.position, this.maxTurnRate, dt, true);
 
-        // 2. Lateral right vector & orbit radius ~5.5m
+        // 2. Lateral right vector & orbit radius ~5.5m (with hysteresis to avoid forward/back blend chatter)
         const preferred = this.preferredOrbitRadius;
+        if (dist > preferred + 0.55) {
+          this.isRadialClosing = true;
+          this.isRadialBacking = false;
+        } else if (dist < preferred + 0.20) {
+          this.isRadialClosing = false;
+        }
+        if (dist < preferred - 0.55) {
+          this.isRadialBacking = true;
+          this.isRadialClosing = false;
+        } else if (dist > preferred - 0.20) {
+          this.isRadialBacking = false;
+        }
         let radialFactor = 0;
-        if (dist > preferred + 0.35) {
-          radialFactor = Math.min(1.0, (dist - preferred) * 0.7); // forward toward player
-        } else if (dist < preferred - 0.35) {
-          radialFactor = -Math.min(1.0, (preferred - dist) * 0.7); // backward away from player
+        if (this.isRadialClosing) {
+          radialFactor = Math.min(1.0, (dist - preferred) * 0.7);
+        } else if (this.isRadialBacking) {
+          radialFactor = -Math.min(1.0, (preferred - dist) * 0.7);
         }
 
         const currentStrafeDir: 1 | -1 = activeSubgoal.strafeDir ?? this.strafeDir;
@@ -426,8 +452,8 @@ export class BossAI {
         activeSubgoal.timer = (activeSubgoal.timer ?? 0) + dt;
         b.state = 'approach';
 
-        // Face player with capped turn rate
-        b.faceTarget(player.position, this.maxTurnRate, dt);
+        // Face player with capped turn rate without interrupting walk stride with turn overlays
+        b.faceTarget(player.position, this.maxTurnRate, dt, true);
 
         const dist = b.distanceTo(player.position);
         const speed = b.isPhase2 ? BOSS_CONFIG.approachSpeedPhase2 : BOSS_CONFIG.approachSpeedPhase1;
@@ -439,12 +465,12 @@ export class BossAI {
         // Locomotion blend: forward walk
         b.updateLocomotionWeights(dt, 0, 1.0);
 
-        const prefDist = activeSubgoal.preferredDistance ?? 3.4;
+        const prefDist = activeSubgoal.preferredDistance ?? BOSS_CONFIG.approachPreferredDist;
         const maxTime = activeSubgoal.duration ?? 2.2;
         if (dist <= prefDist || activeSubgoal.timer >= maxTime) {
           this.goalStack.pop();
           if (this.goalStack.length === 0) {
-            if (dist > 4.2 || Math.random() < 0.25) {
+            if (dist > 3.6) {
               this.startAttack(BOSS_ATTACKS.jump);
             } else {
               const roll = Math.random();
@@ -489,6 +515,10 @@ export class BossAI {
       this.isAttackActiveFrames = false;
       const progress = b.attackTimer / startup;
       b.telegraphGlow = progress;
+
+      if (b.currentAttack.animationClip === 'attack_jump') {
+        this.updateJumpTrackingAndRange(dt, playerPos);
+      }
     } else if (b.attackTimer < startup + active) {
       // Hitbox / active swing frame
       if (b.state !== 'active') {
@@ -560,6 +590,43 @@ export class BossAI {
           timer: 0,
           strafeDir: Math.random() < 0.5 ? 1 : -1,
         });
+      }
+    }
+  }
+
+  private updateJumpTrackingAndRange(dt: number, playerPos: THREE.Vector3): void {
+    const b = this.boss;
+    const kc = b.kinematicController;
+    const frame = kc ? kc.currentFrame : Math.floor(b.attackTimer * 60) + 1;
+
+    // Adapt landing leap distance during run-up and early/mid airborne window (before f85)
+    // so mid-range jumps drop the slam (~2.0m ahead) onto the player rather than overshooting.
+    if (this.adaptJumpDistanceToTarget && frame <= BOSS_CONFIG.jumpAirSteerEndFrame) {
+      const dist = b.distanceTo(playerPos);
+      kc?.setJumpTargetDistance?.(dist - 1.9);
+    }
+
+    // Airborne micro-steering (f56..f85): smoothly adjust landing heading up to ±50 deg,
+    // then lock trajectory completely before descent & active slam (f103..f112).
+    if (
+      frame >= BOSS_CONFIG.jumpAirSteerStartFrame &&
+      frame <= BOSS_CONFIG.jumpAirSteerEndFrame
+    ) {
+      const dx = playerPos.x - b.group.position.x;
+      const dz = playerPos.z - b.group.position.z;
+      const targetAngle = Math.atan2(-dx, -dz);
+      let diff = targetAngle - b.group.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+
+      const maxBudget = THREE.MathUtils.degToRad(BOSS_CONFIG.jumpAirMaxSteerDeg);
+      const remainingBudget = Math.max(0, maxBudget - Math.abs(this.jumpAirSteerAccumRad));
+      if (remainingBudget > 1e-4 && Math.abs(diff) > 0.01) {
+        const maxRate = THREE.MathUtils.degToRad(BOSS_CONFIG.jumpAirTurnRateDegPerSec);
+        const stepMag = Math.min(Math.abs(diff), maxRate * dt, remainingBudget);
+        const step = Math.sign(diff) * stepMag;
+        b.group.rotation.y += step;
+        this.jumpAirSteerAccumRad += step;
       }
     }
   }

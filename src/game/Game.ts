@@ -17,7 +17,8 @@ import { UnifiedSettingsModal } from '../ui/UnifiedSettingsModal';
 import { MobileDeviceController } from '../ui/MobileDeviceController';
 import { NetworkManager } from '../network/NetworkManager';
 import { RemotePlayerProxy } from '../network/RemotePlayerProxy';
-import { resolveCombatCollisions } from './GameCollisionResolver';
+import { resolveCombatCollisions, resolveGroundSlamAoe } from './GameCollisionResolver';
+import { CombatHitboxDebugOverlay } from '../combat/CombatHitboxDebugOverlay';
 import { installGameTestHooks } from './GameTestHooks';
 import { GameMultiplayerHandler } from './GameMultiplayerHandler';
 import { BossMusicStorage } from '../audio/BossMusicStorage';
@@ -52,6 +53,7 @@ export class Game {
   private readonly settingsModal: UnifiedSettingsModal;
   private readonly mobileDeviceController: MobileDeviceController;
   private readonly multiplayerHandler: GameMultiplayerHandler;
+  public readonly hitboxDebugOverlay = new CombatHitboxDebugOverlay();
 
   private readonly settingsManager = SettingsManager.getInstance();
   private readonly profiler = PerformanceProfiler.getInstance();
@@ -120,13 +122,7 @@ export class Game {
 
     this.player.setVfxAndAudio(this.vfx, this.audio);
     this.boss.setVfxAndAudio(this.vfx, this.audio);
-    this.boss.onGroundSlamImpact = (pos) => {
-      this.profiler.markCombatEvent('BOSS_GROUND_SLAM', { x: pos.x, z: pos.z });
-      if (this.settingsManager.data.vfx.cameraShake) {
-        this.cameraRig.addShake(0.55);
-      }
-      this.hitstopTimer = 0.06;
-    };
+    this.boss.onGroundSlamImpact = (pos) => this.handleBossGroundSlam(pos);
 
     this.hud = new Hud({
       playerModels: AVAILABLE_PLAYER_MODELS,
@@ -176,6 +172,7 @@ export class Game {
 
     this.buildScene();
     this.applySettings();
+    this.toggleHitboxDebug(this.settingsManager.data.general.showHitboxDebug);
 
     // Subscribe to Settings changes
     this.settingsManager.subscribe(() => {
@@ -326,11 +323,42 @@ export class Game {
   }
 
   public toggleHitboxDebug(visible?: boolean): boolean {
-    const next = visible !== undefined ? visible : !this.player.hitboxDebugger.isVisible;
-    this.player.toggleHitboxDebug(next);
-    this.boss.toggleHitboxDebug(next);
+    const next = visible !== undefined ? visible : !this.hitboxDebugOverlay.isVisible;
+    this.hitboxDebugOverlay.setVisible(next);
+    this.player.toggleHitboxDebug(false);
+    this.boss.toggleHitboxDebug(false);
     this.settingsManager.updateGeneral({ showHitboxDebug: next });
     return next;
+  }
+
+  private handleBossGroundSlam(pos: THREE.Vector3): void {
+    this.profiler.markCombatEvent('BOSS_GROUND_SLAM', { x: pos.x, z: pos.z });
+    if (this.settingsManager.data.vfx.cameraShake) {
+      this.cameraRig.addShake(0.55);
+    }
+    this.hitstopTimer = 0.06;
+    this.hitboxDebugOverlay.triggerGroundSlamFlash(pos);
+    resolveGroundSlamAoe(
+      {
+        player: this.player,
+        boss: this.boss,
+        remotePlayer: this.remotePlayer,
+        isMultiplayerDuel: this.isMultiplayerDuel,
+        opponentSessionId: this.opponentSessionId,
+        network: this.network,
+        vfx: this.vfx,
+        audio: this.audio,
+        hud: this.hud,
+        cameraRig: this.cameraRig,
+        settingsManager: this.settingsManager,
+        profiler: this.profiler,
+        projectToScreen: (p, offset) => this.projectToScreen(p, offset),
+        setHitstop: (time) => {
+          this.hitstopTimer = time;
+        },
+      },
+      pos,
+    );
   }
 
   public async setPlayerModel(modelId: string): Promise<void> {
@@ -345,13 +373,7 @@ export class Game {
   public async setBossModel(modelId: string): Promise<void> {
     await this.boss.loadModel(modelId);
     this.boss.setVfxAndAudio(this.vfx, this.audio);
-    this.boss.onGroundSlamImpact = (pos) => {
-      this.profiler.markCombatEvent('BOSS_GROUND_SLAM', { x: pos.x, z: pos.z });
-      if (this.settingsManager.data.vfx.cameraShake) {
-        this.cameraRig.addShake(0.55);
-      }
-      this.hitstopTimer = 0.06;
-    };
+    this.boss.onGroundSlamImpact = (pos) => this.handleBossGroundSlam(pos);
     this.hud.syncModels(this.player.modelId, this.boss.modelId);
     this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
     this.render();
@@ -377,6 +399,7 @@ export class Game {
     this.arena.dispose();
     this.player.dispose();
     this.boss.dispose();
+    this.hitboxDebugOverlay.dispose();
     this.renderer.dispose();
     window.__THREE_GAME_DIAGNOSTICS__ = undefined;
     window.__THREE_GAME_TEST_HOOKS__ = undefined;
@@ -413,6 +436,7 @@ export class Game {
     this.scene.add(this.arena.group);
     this.scene.add(this.player.group);
     this.scene.add(this.boss.group);
+    this.scene.add(this.hitboxDebugOverlay.group);
   }
 
   /**
@@ -554,6 +578,7 @@ export class Game {
 
     // 4. Combat Hit Resolution
     this.resolveCombatCollisions();
+    this.hitboxDebugOverlay.update(delta, this.player, this.boss);
 
     // 5. Update Visual Effects
     this.vfx.update(delta);

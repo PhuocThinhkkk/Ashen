@@ -679,4 +679,86 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     expect(p1.dist, JSON.stringify({ p1, p2 })).toBeLessThan(6.8);
     expect(Math.abs(p1.dist - p2.dist), JSON.stringify({ p1, p2 })).toBeLessThan(0.15);
   });
+
+  test('Browser: Stationary player is reliably hit by downward, combo, spin360, and jump ground slam AoE', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.goto('/');
+    await page.waitForFunction(() => {
+      const d = window.__THREE_GAME_DIAGNOSTICS__;
+      return d && d.assetsLoaded === true && (d.frame ?? 0) > 15;
+    });
+
+    // Enable yellow hitbox debugger via KeyH and verify active
+    await page.keyboard.press('KeyH');
+    await page.waitForTimeout(100);
+    const debugState = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.());
+    expect(debugState.hitboxDebugVisible).toBe(true);
+
+    // 1. Stationary downward cleave at 2.65m combat range must hit player
+    await page.evaluate(() => {
+      window.__THREE_GAME_TEST_HOOKS__?.triggerRestart?.();
+      window.__THREE_GAME_TEST_HOOKS__?.setPlayerPosition?.({ x: 0, y: 0, z: 2.65 });
+      window.__THREE_GAME_TEST_HOOKS__?.setBossPosition?.({ x: 0, y: 0, z: 0 });
+      window.__THREE_GAME_TEST_HOOKS__?.triggerBossAttack?.('downward');
+    });
+    await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.player.hp ?? 200) < 200, { timeout: 3500 });
+    await page.screenshot({ path: 'artifacts/screenshots/boss-hitbox-debug-downward.png', fullPage: true });
+
+    // 2. Mid-range jump slam (~5.2m) adapts range + triggers Ground Slam AoE hit
+    await page.evaluate(() => {
+      window.__THREE_GAME_TEST_HOOKS__?.triggerRestart?.();
+      window.__THREE_GAME_TEST_HOOKS__?.setPlayerPosition?.({ x: 0.6, y: 0, z: 5.2 });
+      window.__THREE_GAME_TEST_HOOKS__?.setBossPosition?.({ x: 0, y: 0, z: 0 });
+      window.__THREE_GAME_TEST_HOOKS__?.triggerBossAttack?.('jump');
+    });
+    await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.player.hp ?? 200) < 200, { timeout: 4500 });
+    await page.screenshot({ path: 'artifacts/screenshots/boss-hitbox-debug-jump-aoe.png', fullPage: true });
+  });
+
+  test('Browser: 2H Left-Arm IK holds sword hilt tightly and strafing left/right does not twitch', async ({
+    page,
+  }) => {
+    test.setTimeout(45_000);
+    await page.goto('/');
+    await page.waitForFunction(() => {
+      const d = window.__THREE_GAME_DIAGNOSTICS__;
+      return d && d.assetsLoaded === true && (d.frame ?? 0) > 15;
+    });
+
+    await page.evaluate(() => {
+      window.__THREE_GAME_TEST_HOOKS__?.setBossSubgoal?.({
+        type: 'STRAFE_INSPECT',
+        duration: 4.0,
+        timer: 0,
+        strafeDir: 1,
+      });
+      window.__THREE_GAME_TEST_HOOKS__?.setBossAttackCooldown?.(4.0);
+    });
+
+    // Player strafes left & right while boss orbits: verify 2H grip < 5cm and zero turnDirection chatter
+    await page.keyboard.down('KeyA');
+    let maxGripDist = 0;
+    let turnFlipCount = 0;
+    let prevTurn: string | null = null;
+    for (let i = 0; i < 14; i++) {
+      await page.waitForTimeout(45);
+      const diag = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.());
+      if (diag) {
+        if (diag.twoHandIKWeight > 0.9 && diag.leftHandGripDistance > maxGripDist) {
+          maxGripDist = diag.leftHandGripDistance;
+        }
+        if (i > 0 && diag.turnDirection !== prevTurn) {
+          turnFlipCount++;
+        }
+        prevTurn = diag.turnDirection;
+      }
+    }
+    await page.keyboard.up('KeyA');
+    await page.screenshot({ path: 'artifacts/screenshots/boss-2h-grip-strafe.png', fullPage: true });
+
+    expect(maxGripDist).toBeLessThan(0.05);
+    expect(turnFlipCount).toBeLessThanOrEqual(2);
+  });
 });

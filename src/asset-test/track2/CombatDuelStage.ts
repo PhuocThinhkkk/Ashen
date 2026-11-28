@@ -154,6 +154,7 @@ export class CombatDuelStage {
     this.logicBoss.group.rotation.y = Math.atan2(toPlayer.x, toPlayer.z) + Math.PI;
 
     const atk = BOSS_ATTACKS[actionKey] || BOSS_ATTACKS.downward;
+    this.logicBoss.ai.adaptJumpDistanceToTarget = false;
     this.logicBoss.chooseAttack(atk);
 
     onCombatLog(`Boss initiated ${atk.name}`);
