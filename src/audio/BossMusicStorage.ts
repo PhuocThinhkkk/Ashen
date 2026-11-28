@@ -130,10 +130,8 @@ class BossMusicStorageManager {
       if (!raw) return list;
       const parsed: BossMusicPreset[] = JSON.parse(raw);
       for (const p of parsed) {
-        const existingIdx = list.findIndex((item) => item.id === p.id);
-        if (existingIdx >= 0) {
-          list[existingIdx] = p;
-        } else {
+        // Never let stale localStorage snapshots overwrite built-in or presets.json entries
+        if (p && p.id && !list.some((item) => item.id === p.id)) {
           list.push(p);
         }
       }
@@ -151,17 +149,31 @@ class BossMusicStorageManager {
     return presets.find((p) => p.id === id) || null;
   }
 
+  private getStoredCustomPresets(): BossMusicPreset[] {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    try {
+      const raw = localStorage.getItem(PRESETS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
   public savePreset(preset: BossMusicPreset): void {
     if (typeof window === 'undefined' || !window.localStorage) return;
+    if (preset.id === BUILTIN_PROCEDURAL_ID) return;
+    if (this.externalPresets.some((ep) => ep.id === preset.id)) return;
     try {
-      const presets = this.getPresets();
-      const existingIdx = presets.findIndex((p) => p.id === preset.id);
+      const stored = this.getStoredCustomPresets();
+      const existingIdx = stored.findIndex((p) => p.id === preset.id);
       if (existingIdx >= 0) {
-        presets[existingIdx] = preset;
+        stored[existingIdx] = preset;
       } else {
-        presets.push(preset);
+        stored.push(preset);
       }
-      localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(presets));
+      localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(stored));
     } catch {
       // Storage unavailable or quota exceeded
     }
@@ -187,8 +199,8 @@ class BossMusicStorageManager {
 
     if (typeof window === 'undefined' || !window.localStorage) return;
     try {
-      const presets = this.getPresets().filter((p) => p.id !== id);
-      localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(presets));
+      const stored = this.getStoredCustomPresets().filter((p) => p.id !== id);
+      localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(stored));
     } catch {
       // Storage unavailable
     }
