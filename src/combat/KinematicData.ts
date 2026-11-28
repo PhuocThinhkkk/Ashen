@@ -558,6 +558,107 @@ export const KINEMATIC_ACTIONS: Record<string, KinematicActionConfig> = {
       ],
     },
   },
+
+  // 15. Directional Reactive Dodge Jumps (exported @ 60 fps in titan.glb)
+  dodge_front: {
+    id: 'dodge_front',
+    fileName: 'Standing Dodge Forward.fbx',
+    actionName: 'Armature|mixamo.com|Layer0',
+    totalFrames: 31,
+    fps: 60,
+    duration: 31 / 60,
+    rootMotion: { type: 'Root Motion', deltaY: 2.16, deltaX: 0 },
+    phases: [
+      { type: 'Windup', startFrame: 1, endFrame: 8 },
+      { type: 'Airborne', startFrame: 9, endFrame: 22 },
+      { type: 'Recovery', startFrame: 23, endFrame: 31 },
+    ],
+    crossfadeDurationOut: 0.16,
+    vfx: {
+      landingDustFrames: [{ frame: 23, bones: ['mixamorig:LeftFoot', 'mixamorig:RightFoot'] }],
+    },
+    audio: {
+      peakSwooshFrame: 9,
+      peakSwooshFreq: 210,
+      peakSwooshDuration: 0.22,
+      footstepFrames: [{ frame: 23, bone: 'mixamorig:LeftFoot', heavy: true }],
+    },
+  },
+
+  dodge_back: {
+    id: 'dodge_back',
+    fileName: 'Standing Dodge Backward.fbx',
+    actionName: 'Armature|mixamo.com|Layer0',
+    totalFrames: 50,
+    fps: 60,
+    duration: 50 / 60,
+    rootMotion: { type: 'Root Motion', deltaY: -2.19, deltaX: 0 },
+    phases: [
+      { type: 'Windup', startFrame: 1, endFrame: 9 },
+      { type: 'Airborne', startFrame: 10, endFrame: 28 },
+      { type: 'Recovery', startFrame: 29, endFrame: 50 },
+    ],
+    crossfadeDurationOut: 0.18,
+    vfx: {
+      landingDustFrames: [{ frame: 29, bones: ['mixamorig:LeftFoot', 'mixamorig:RightFoot'] }],
+    },
+    audio: {
+      peakSwooshFrame: 10,
+      peakSwooshFreq: 195,
+      peakSwooshDuration: 0.26,
+      footstepFrames: [{ frame: 29, bone: 'mixamorig:RightFoot', heavy: true }],
+    },
+  },
+
+  dodge_left: {
+    id: 'dodge_left',
+    fileName: 'Standing Dodge Left.fbx',
+    actionName: 'Armature|mixamo.com|Layer0',
+    totalFrames: 30,
+    fps: 60,
+    duration: 30 / 60,
+    rootMotion: { type: 'Root Motion', deltaY: 0, deltaX: 1.87 },
+    phases: [
+      { type: 'Windup', startFrame: 1, endFrame: 8 },
+      { type: 'Airborne', startFrame: 9, endFrame: 22 },
+      { type: 'Recovery', startFrame: 23, endFrame: 30 },
+    ],
+    crossfadeDurationOut: 0.16,
+    vfx: {
+      landingDustFrames: [{ frame: 23, bones: ['mixamorig:LeftFoot', 'mixamorig:RightFoot'] }],
+    },
+    audio: {
+      peakSwooshFrame: 9,
+      peakSwooshFreq: 225,
+      peakSwooshDuration: 0.22,
+      footstepFrames: [{ frame: 23, bone: 'mixamorig:LeftFoot', heavy: true }],
+    },
+  },
+
+  dodge_right: {
+    id: 'dodge_right',
+    fileName: 'Standing Dodge Right.fbx',
+    actionName: 'Armature|mixamo.com|Layer0',
+    totalFrames: 30,
+    fps: 60,
+    duration: 30 / 60,
+    rootMotion: { type: 'Root Motion', deltaY: 0, deltaX: -1.92 },
+    phases: [
+      { type: 'Windup', startFrame: 1, endFrame: 7 },
+      { type: 'Airborne', startFrame: 8, endFrame: 21 },
+      { type: 'Recovery', startFrame: 22, endFrame: 30 },
+    ],
+    crossfadeDurationOut: 0.16,
+    vfx: {
+      landingDustFrames: [{ frame: 22, bones: ['mixamorig:LeftFoot', 'mixamorig:RightFoot'] }],
+    },
+    audio: {
+      peakSwooshFrame: 8,
+      peakSwooshFreq: 225,
+      peakSwooshDuration: 0.22,
+      footstepFrames: [{ frame: 22, bone: 'mixamorig:RightFoot', heavy: true }],
+    },
+  },
 };
 
 // Compatibility aliases

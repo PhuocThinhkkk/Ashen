@@ -20,12 +20,15 @@ import { BossTwoHandIK } from './boss/BossTwoHandIK';
 export type BossState =
   | 'idle'
   | 'approach'
+  | 'reposition'
   | 'windup'
   | 'active'
   | 'recovery'
   | 'stagger'
   | 'phaseTransition'
   | 'dead';
+
+export type BossDodgeDirection = 'front' | 'back' | 'left' | 'right';
 
 export class BossCharacter {
   public readonly group = new THREE.Group();
@@ -58,22 +61,35 @@ export class BossCharacter {
   public walkBackAction: THREE.AnimationAction | null = null;
   public strafeLeftAction: THREE.AnimationAction | null = null;
   public strafeRightAction: THREE.AnimationAction | null = null;
+  public runAction: THREE.AnimationAction | null = null;
   public currentAttackAction: THREE.AnimationAction | null = null;
   public locomotionMasterWeight = 1.0;
+  public repositionCrossfadeWeight = 0.0;
   private locomotionFadeDuration = 0.25;
   private outgoingAction: THREE.AnimationAction | null = null;
   private hasStartedRecoveryBlend = false;
   public isLocomotionActive = true;
+  public isRepositionActive = false;
+  private locomotionPhase = 0;
+  private readonly prevWorldPos = new THREE.Vector3();
+  private hasPrevWorldPos = false;
+  private actualGroundSpeed = 0;
   public currentWeights = {
     idle: 1.0,
     walkForward: 0.0,
     walkBack: 0.0,
     strafeLeft: 0.0,
     strafeRight: 0.0,
+    run: 0.0,
   };
 
-  // Lower-Body Turn Layer + Upper-Body Two-Handed Idle Guard (only split-layer exception)
+  // Lower-Body Turn & Reposition Dodge Layers + Upper-Body Two-Handed Idle Guard
   public readonly splitClips = new Map<string, { upper: THREE.AnimationClip; lower: THREE.AnimationClip }>();
+  public readonly dodgeLowerActions = new Map<BossDodgeDirection, THREE.AnimationAction>();
+  public activeDodgeLowerAction: THREE.AnimationAction | null = null;
+  public activeDodgeDirection: BossDodgeDirection | null = null;
+  public repositionUpperGuardAction: THREE.AnimationAction | null = null;
+  private repositionBaseTimeScale = 0.72;
   public isFullBodyExemptAttack = false;
   public currentUpperActionName = 'idle';
   public currentLowerActionName = 'idle';
@@ -287,8 +303,12 @@ export class BossCharacter {
       this.footHitboxDebugger.attachToBone(this.kinematicController.leftFootBone);
     }
 
-    // Reset turn/split clips
+    // Reset turn/dodge split clips
     this.splitClips.clear();
+    this.dodgeLowerActions.clear();
+    this.activeDodgeLowerAction = null;
+    this.activeDodgeDirection = null;
+    this.repositionUpperGuardAction = null;
 
     for (const clip of bossGltf.animations) {
       this.kinematicController.stripRootMotion(clip);
@@ -296,8 +316,9 @@ export class BossCharacter {
       this.actions.set(clip.name, action);
     }
 
-    // Setup Lower-Body Turn Actions + Upper-Body Two-Handed Idle Guard (only split animation in Boss)
+    // Setup Lower-Body Turn Actions + Upper-Body Two-Handed Idle Guard + Directional Dodge Lower Clips
     const idleClip = ModelLoader.findClip(this.rawClips, 'idle');
+    const sampleDodgeClip = ModelLoader.findClip(this.rawClips, 'dodge_back') || ModelLoader.findClip(this.rawClips, 'dodge_front');
     if (idleClip) {
       const idleSplit = splitClipByBodyPart(idleClip);
       this.splitClips.set(idleClip.name, idleSplit);
@@ -307,6 +328,80 @@ export class BossCharacter {
       this.turnUpperIdleAction.clampWhenFinished = false;
       this.turnUpperIdleAction.setEffectiveWeight(0.0);
       this.turnUpperIdleAction.play();
+
+      // Dedicated decoupled 2H upper-body guard clip for directional jump repositions.
+      // Counter-rotates Spine so upper torso + 2H greatsword point dead-ahead onto player even though
+      // Mixamo Standing Dodge pelvis (Hips) is angled ~46 deg sideways in boxing guard.
+      const repoUpperClip = idleSplit.upper.clone();
+      repoUpperClip.name = `${idleClip.name}__reposition_upper`;
+      const findQuatTrack = (clip: THREE.AnimationClip, boneSuffix: string) =>
+        clip.tracks.find(
+          (t): t is THREE.QuaternionKeyframeTrack =>
+            t instanceof THREE.QuaternionKeyframeTrack &&
+            t.name.toLowerCase().endsWith(boneSuffix),
+        );
+      const idleHipsTrack = findQuatTrack(idleClip, 'hips.quaternion');
+      const dodgeHipsTrack = sampleDodgeClip ? findQuatTrack(sampleDodgeClip, 'hips.quaternion') : undefined;
+      const spineTrack = findQuatTrack(repoUpperClip, 'spine.quaternion');
+      if (idleHipsTrack && dodgeHipsTrack && spineTrack) {
+        const qIdleHips = new THREE.Quaternion(
+          idleHipsTrack.values[0],
+          idleHipsTrack.values[1],
+          idleHipsTrack.values[2],
+          idleHipsTrack.values[3],
+        ).normalize();
+        const qDodgeHips = new THREE.Quaternion(
+          dodgeHipsTrack.values[0],
+          dodgeHipsTrack.values[1],
+          dodgeHipsTrack.values[2],
+          dodgeHipsTrack.values[3],
+        ).normalize();
+        const armObj = this.modelScene?.getObjectByName('Armature');
+        const qArm = armObj ? armObj.quaternion.clone() : new THREE.Quaternion();
+        const wIdle = qArm.clone().multiply(qIdleHips);
+        const wDodge = qArm.clone().multiply(qDodgeHips);
+        const fIdle = new THREE.Vector3(0, 0, 1).applyQuaternion(wIdle);
+        const fDodge = new THREE.Vector3(0, 0, 1).applyQuaternion(wDodge);
+        const yawDelta = Math.atan2(fIdle.x, fIdle.z) - Math.atan2(fDodge.x, fDodge.z);
+        const qYawModel = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawDelta);
+        const qComp = wDodge.clone().invert().multiply(qYawModel).multiply(wDodge);
+        const vals = spineTrack.values;
+        const qTmp = new THREE.Quaternion();
+        for (let i = 0; i < vals.length; i += 4) {
+          qTmp.set(vals[i], vals[i + 1], vals[i + 2], vals[i + 3]).premultiply(qComp).normalize();
+          vals[i] = qTmp.x;
+          vals[i + 1] = qTmp.y;
+          vals[i + 2] = qTmp.z;
+          vals[i + 3] = qTmp.w;
+        }
+      }
+
+      this.repositionUpperGuardAction = this.mixer.clipAction(repoUpperClip);
+      this.repositionUpperGuardAction.enabled = true;
+      this.repositionUpperGuardAction.setLoop(THREE.LoopRepeat, Infinity);
+      this.repositionUpperGuardAction.clampWhenFinished = false;
+      this.repositionUpperGuardAction.setEffectiveWeight(0.0);
+      this.repositionUpperGuardAction.play();
+    }
+
+    const dodgeDirs: Array<{ dir: BossDodgeDirection; clipName: string }> = [
+      { dir: 'front', clipName: 'dodge_front' },
+      { dir: 'back', clipName: 'dodge_back' },
+      { dir: 'left', clipName: 'dodge_left' },
+      { dir: 'right', clipName: 'dodge_right' },
+    ];
+    for (const { dir, clipName } of dodgeDirs) {
+      const dodgeClip = ModelLoader.findClip(this.rawClips, clipName);
+      if (dodgeClip) {
+        const split = this.splitClips.get(dodgeClip.name) || splitClipByBodyPart(dodgeClip);
+        this.splitClips.set(dodgeClip.name, split);
+        const lowerAction = this.mixer.clipAction(split.lower);
+        lowerAction.enabled = false;
+        lowerAction.setLoop(THREE.LoopOnce, 1);
+        lowerAction.clampWhenFinished = true;
+        lowerAction.setEffectiveWeight(0.0);
+        this.dodgeLowerActions.set(dir, lowerAction);
+      }
     }
 
     const turnLeftClip = ModelLoader.findClip(this.rawClips, 'turn_left');
@@ -369,6 +464,7 @@ export class BossCharacter {
       this.findAction('walk_backward');
     this.strafeLeftAction = this.findAction('strafe_left');
     this.strafeRightAction = this.findAction('strafe_right');
+    this.runAction = this.findAction('run');
 
     const locoActions = [
       this.idleAction,
@@ -376,6 +472,7 @@ export class BossCharacter {
       this.walkBackAction,
       this.strafeLeftAction,
       this.strafeRightAction,
+      this.runAction,
     ];
 
     for (const action of locoActions) {
@@ -394,9 +491,12 @@ export class BossCharacter {
       walkBack: 0.0,
       strafeLeft: 0.0,
       strafeRight: 0.0,
+      run: 0.0,
     };
     this.locomotionMasterWeight = 1.0;
+    this.repositionCrossfadeWeight = 0.0;
     this.isLocomotionActive = true;
+    this.isRepositionActive = false;
     this.currentActionName = 'idle';
   }
 
@@ -407,40 +507,42 @@ export class BossCharacter {
    * @returns Updates blended weights across idle, walkForward, walkBack, and strafe animation actions.
    */
   public updateLocomotionWeights(delta: number, strafeDir: number, radialFactor: number): void {
-    // 1. Keep walk_forward, walk_back, strafe_left, and strafe_right synchronized in locomotion layer
-    if (this.walkForwardAction) {
-      const fwdDur = this.walkForwardAction.getClip().duration;
-      if (fwdDur > 0) {
-        const phase = (this.walkForwardAction.time % fwdDur) / fwdDur;
-        if (this.walkBackAction) {
-          this.walkBackAction.time = phase * this.walkBackAction.getClip().duration;
-        }
-        if (this.strafeLeftAction) {
-          this.strafeLeftAction.time = phase * this.strafeLeftAction.getClip().duration;
-        }
-        if (this.strafeRightAction) {
-          this.strafeRightAction.time = phase * this.strafeRightAction.getClip().duration;
-        }
+    // 1. Keep walk_forward, walk_back, strafe_left, strafe_right, and run synchronized to continuous locomotionPhase
+    const syncClipPhase = (action: THREE.AnimationAction | null) => {
+      if (!action) return;
+      const dur = action.getClip().duration;
+      if (dur > 0) {
+        action.time = this.locomotionPhase * dur;
       }
-    }
+    };
+    syncClipPhase(this.walkForwardAction);
+    syncClipPhase(this.walkBackAction);
+    syncClipPhase(this.strafeLeftAction);
+    syncClipPhase(this.strafeRightAction);
+    syncClipPhase(this.runAction);
 
-    // 2. Smoothly calculate directional target weights based on movement input (strafeDir: -1 / 0 / 1 and radial forward/back factor)
-    const moveMag = Math.min(1.0, Math.sqrt(strafeDir * strafeDir + radialFactor * radialFactor));
+    // 2. Smoothly calculate directional target weights (radialFactor > 1.0 blends walkForward -> run sprint)
+    const clampedRadial = THREE.MathUtils.clamp(radialFactor, -1.0, 1.0);
+    const runBlend = radialFactor > 1.0 && this.runAction ? Math.min(1.0, radialFactor - 1.0) : 0.0;
+    const moveMag = Math.min(1.0, Math.sqrt(strafeDir * strafeDir + clampedRadial * clampedRadial));
     let targetIdle = 1.0;
     let targetFwd = 0.0;
+    let targetRun = 0.0;
     let targetBack = 0.0;
     let targetLeft = 0.0;
     let targetRight = 0.0;
 
     if (moveMag > 0.05) {
-      const rawFwd = Math.max(0, radialFactor);
-      const rawBack = Math.max(0, -radialFactor);
+      const rawFwd = Math.max(0, clampedRadial);
+      const rawBack = Math.max(0, -clampedRadial);
       const rawLeft = Math.max(0, -strafeDir);
       const rawRight = Math.max(0, strafeDir);
       const sum = rawFwd + rawBack + rawLeft + rawRight;
 
       if (sum > 0.001) {
-        targetFwd = (rawFwd / sum) * moveMag;
+        const fwdShare = (rawFwd / sum) * moveMag;
+        targetFwd = fwdShare * (1.0 - runBlend);
+        targetRun = fwdShare * runBlend;
         targetBack = (rawBack / sum) * moveMag;
         targetLeft = (rawLeft / sum) * moveMag;
         targetRight = (rawRight / sum) * moveMag;
@@ -455,6 +557,7 @@ export class BossCharacter {
     this.currentWeights.walkBack = THREE.MathUtils.damp(this.currentWeights.walkBack, targetBack, blendRate, delta);
     this.currentWeights.strafeLeft = THREE.MathUtils.damp(this.currentWeights.strafeLeft, targetLeft, blendRate, delta);
     this.currentWeights.strafeRight = THREE.MathUtils.damp(this.currentWeights.strafeRight, targetRight, blendRate, delta);
+    this.currentWeights.run = THREE.MathUtils.damp(this.currentWeights.run, targetRun, blendRate, delta);
 
     // Weight floor & normalization to guarantee mixer never drops to 0 total weight
     const totalBlended =
@@ -462,7 +565,8 @@ export class BossCharacter {
       this.currentWeights.walkForward +
       this.currentWeights.walkBack +
       this.currentWeights.strafeLeft +
-      this.currentWeights.strafeRight;
+      this.currentWeights.strafeRight +
+      this.currentWeights.run;
     if (totalBlended < 0.05) {
       this.currentWeights.idle = 1.0;
     }
@@ -477,6 +581,7 @@ export class BossCharacter {
       { action: this.walkBackAction, weight: this.currentWeights.walkBack * locoBaseScale },
       { action: this.strafeLeftAction, weight: this.currentWeights.strafeLeft * locoBaseScale },
       { action: this.strafeRightAction, weight: this.currentWeights.strafeRight * locoBaseScale },
+      { action: this.runAction, weight: this.currentWeights.run * locoBaseScale },
     ];
 
     for (const item of actionsWithWeights) {
@@ -512,6 +617,10 @@ export class BossCharacter {
       if (this.currentWeights.walkForward > maxWeight) {
         maxWeight = this.currentWeights.walkForward;
         dominant = 'walking';
+      }
+      if (this.currentWeights.run > maxWeight) {
+        maxWeight = this.currentWeights.run;
+        dominant = 'run';
       }
       if (this.currentWeights.walkBack > maxWeight) {
         maxWeight = this.currentWeights.walkBack;
@@ -592,12 +701,9 @@ export class BossCharacter {
       } else {
         this.turnLeftAction.enabled = true;
         if (!this.turnLeftAction.isRunning()) this.turnLeftAction.play();
-        if (this.walkForwardAction) {
-          const fwdDur = this.walkForwardAction.getClip().duration;
-          const tDur = this.turnLeftAction.getClip().duration;
-          if (fwdDur > 0 && tDur > 0) {
-            this.turnLeftAction.time = ((this.walkForwardAction.time % fwdDur) / fwdDur) * tDur;
-          }
+        const tDur = this.turnLeftAction.getClip().duration;
+        if (tDur > 0) {
+          this.turnLeftAction.time = this.locomotionPhase * tDur;
         }
         this.turnLeftAction.setEffectiveWeight(w);
       }
@@ -610,12 +716,9 @@ export class BossCharacter {
       } else {
         this.turnRightAction.enabled = true;
         if (!this.turnRightAction.isRunning()) this.turnRightAction.play();
-        if (this.walkForwardAction) {
-          const fwdDur = this.walkForwardAction.getClip().duration;
-          const tDur = this.turnRightAction.getClip().duration;
-          if (fwdDur > 0 && tDur > 0) {
-            this.turnRightAction.time = ((this.walkForwardAction.time % fwdDur) / fwdDur) * tDur;
-          }
+        const tDur = this.turnRightAction.getClip().duration;
+        if (tDur > 0) {
+          this.turnRightAction.time = this.locomotionPhase * tDur;
         }
         this.turnRightAction.setEffectiveWeight(w);
       }
@@ -634,16 +737,18 @@ export class BossCharacter {
   }
 
   public startAttackAction(clipName: string, timeScale: number, fadeDuration = 0.18): THREE.AnimationAction | null {
-    // 1. Yield locomotion & turn layer smoothly into full-body attack
+    // 1. Yield locomotion, reposition dodge, & turn layer smoothly into full-body attack
     const prevAttack =
       this.currentAttackAction && this.currentAttackAction.isRunning()
         ? this.currentAttackAction
         : null;
     this.isLocomotionActive = false;
+    this.isRepositionActive = false;
     this.locomotionFadeDuration = fadeDuration;
     this.hasStartedRecoveryBlend = false;
     this.setTurnDirection(null);
     this.isFullBodyExemptAttack = true;
+    this.group.position.y = 0;
 
     // 2. Resolve full-body attack clip (all boss attacks are full-body)
     let fullAction = this.actions.get(clipName) || null;
@@ -665,6 +770,7 @@ export class BossCharacter {
       this.walkBackAction,
       this.strafeLeftAction,
       this.strafeRightAction,
+      this.runAction,
     ]);
     for (const action of this.actions.values()) {
       if (action !== fullAction && action !== prevAttack && !locoSet.has(action)) {
@@ -683,8 +789,9 @@ export class BossCharacter {
       fullAction.setEffectiveTimeScale(timeScale);
 
       if (prevAttack && prevAttack !== fullAction) {
-        // Direct combo chain: zero locomotion immediately and crossfade cleanly attack -> attack
+        // Direct combo chain: zero locomotion & reposition immediately and crossfade cleanly attack -> attack
         this.locomotionMasterWeight = 0;
+        this.repositionCrossfadeWeight = 0;
         this.currentTurnLeftWeight = 0;
         this.currentTurnRightWeight = 0;
         this.outgoingAction = prevAttack;
@@ -693,7 +800,8 @@ export class BossCharacter {
         fullAction.play();
       } else {
         this.outgoingAction = null;
-        fullAction.setEffectiveWeight(1.0 - this.locomotionMasterWeight);
+        const incomingWeight = Math.max(0.0, 1.0 - this.locomotionMasterWeight - this.repositionCrossfadeWeight);
+        fullAction.setEffectiveWeight(incomingWeight);
         fullAction.play();
       }
     }
@@ -717,6 +825,121 @@ export class BossCharacter {
   }
 
   /**
+   * Starts a Malenia-style directional jump reposition using split lower-body dodge animation
+   * paired with upper-body 2-handed greatsword guard + Left-Arm IK grip lock.
+   */
+  public startRepositionJump(
+    dir: BossDodgeDirection,
+    worldMoveDir: THREE.Vector3,
+    distanceMeters: number,
+    heightMeters = 1.15,
+    timeScale = 0.65,
+    fadeDuration = 0.14,
+  ): number {
+    const lowerAction = this.dodgeLowerActions.get(dir) ?? null;
+    const clipName = `dodge_${dir}`;
+
+    const prevAttack =
+      this.currentAttackAction && this.currentAttackAction.isRunning()
+        ? this.currentAttackAction
+        : null;
+
+    this.currentAttack = null;
+    this.currentAttackAction = null;
+    this.hasHitCurrentSwing = false;
+    this.hasSpawnedSlashArc = false;
+    this.hasTriggeredGroundSlam = false;
+    this.isAttackActiveFrames = false;
+    this.telegraphGlow = 0;
+    this.group.position.y = 0;
+    if (this.isBossTrailActive) {
+      this.isBossTrailActive = false;
+      this.vfxSystem?.endBladeTrail('boss');
+    }
+
+    this.state = 'reposition';
+    this.isLocomotionActive = false;
+    this.isRepositionActive = true;
+    this.isFullBodyExemptAttack = false;
+    this.hasStartedRecoveryBlend = false;
+    this.repositionBaseTimeScale = timeScale;
+    this.locomotionFadeDuration = Math.max(0.08, fadeDuration);
+    this.setTurnDirection(null);
+
+    if (prevAttack) {
+      // Smoothly crossfade out of late attack recovery directly into dodge
+      this.locomotionMasterWeight = 0;
+      this.repositionCrossfadeWeight = 0;
+      this.outgoingAction = prevAttack;
+    } else if (this.repositionCrossfadeWeight > 0.01 && this.activeDodgeLowerAction && this.activeDodgeLowerAction !== lowerAction) {
+      this.activeDodgeLowerAction.stop();
+      this.activeDodgeLowerAction.setEffectiveWeight(0);
+      this.repositionCrossfadeWeight = 0;
+    }
+
+    for (const [key, action] of this.dodgeLowerActions.entries()) {
+      if (key !== dir) {
+        action.stop();
+        action.setEffectiveWeight(0);
+      }
+    }
+
+    if (this.repositionUpperGuardAction) {
+      this.repositionUpperGuardAction.enabled = true;
+      this.repositionUpperGuardAction.paused = false;
+      this.repositionUpperGuardAction.setLoop(THREE.LoopRepeat, Infinity);
+      this.repositionUpperGuardAction.setEffectiveTimeScale(1.0);
+      if (!this.repositionUpperGuardAction.isRunning()) {
+        this.repositionUpperGuardAction.play();
+      }
+      this.repositionUpperGuardAction.setEffectiveWeight(this.repositionCrossfadeWeight);
+    }
+
+    let duration = 1.25;
+    if (lowerAction) {
+      lowerAction.stop();
+      lowerAction.reset();
+      lowerAction.enabled = true;
+      lowerAction.paused = false;
+      lowerAction.setLoop(THREE.LoopOnce, 1);
+      lowerAction.clampWhenFinished = true;
+      lowerAction.setEffectiveTimeScale(timeScale);
+      lowerAction.setEffectiveWeight(this.repositionCrossfadeWeight);
+      lowerAction.play();
+      const rawDur = lowerAction.getClip().duration || 0.55;
+      duration = rawDur / Math.max(0.25, timeScale * 0.65);
+      if (this.kinematicController) {
+        this.kinematicController.playAction(clipName, lowerAction, {
+          fadeDuration,
+          loop: THREE.LoopOnce,
+          clampWhenFinished: true,
+          timeScale,
+          skipMixerFade: true,
+        });
+        this.kinematicController.setDodgeMotion(worldMoveDir, distanceMeters, heightMeters);
+      }
+    } else {
+      // Fallback: drive motion synthetically even if dodge clip is missing in unit mocks
+      this.isRepositionActive = false;
+      this.isLocomotionActive = true;
+    }
+
+    this.activeDodgeLowerAction = lowerAction;
+    this.activeDodgeDirection = dir;
+    this.currentAction = lowerAction;
+    this.currentActionName = clipName;
+    this.currentUpperActionName = 'idle';
+    this.currentLowerActionName = clipName;
+    return duration;
+  }
+
+  public isRepositionJumpFinished(): boolean {
+    if (!this.activeDodgeLowerAction) return true;
+    const dur = this.activeDodgeLowerAction.getClip().duration || 0.55;
+    return this.activeDodgeLowerAction.time >= dur * 0.90 || !this.activeDodgeLowerAction.isRunning();
+  }
+
+  /**
    * Begins smoothly blending from late attack/special recovery back into the 2-handed idle stance
    * so Mixamo 1-handed trailing recovery frames do not linger once the swing follow-through finishes.
    */
@@ -735,6 +958,7 @@ export class BossCharacter {
       walkBack: 0.0,
       strafeLeft: 0.0,
       strafeRight: 0.0,
+      run: 0.0,
     };
 
     if (this.idleAction) {
@@ -759,6 +983,7 @@ export class BossCharacter {
       this.walkBackAction,
       this.strafeLeftAction,
       this.strafeRightAction,
+      this.runAction,
     ]);
     for (const action of this.actions.values()) {
       if (action !== finishing && !locoSet.has(action)) {
@@ -772,13 +997,15 @@ export class BossCharacter {
       this.isLocomotionActive &&
       this.outgoingAction === finishing;
     if (!alreadyBlendingOut) {
-      this.outgoingAction = finishing && finishing.isRunning() ? finishing : null;
+      this.outgoingAction = finishing && finishing.isRunning() && !this.isRepositionActive ? finishing : null;
       this.locomotionFadeDuration = fadeDuration;
     }
     this.hasStartedRecoveryBlend = false;
     this.currentAttackAction = null;
     this.isFullBodyExemptAttack = false;
+    this.isRepositionActive = false;
     this.isLocomotionActive = true;
+    this.group.position.y = 0;
 
     if (this.idleAction) {
       this.idleAction.enabled = true;
@@ -904,14 +1131,18 @@ export class BossCharacter {
       return action;
     }
 
-    // Non-locomotion full-body action (special, hit, die): smoothly yield locomotion layer
+    // Non-locomotion full-body action (special, hit, die): smoothly yield locomotion & reposition layers
     this.isLocomotionActive = false;
+    this.isRepositionActive = false;
     this.locomotionFadeDuration = fadeDuration;
     this.hasStartedRecoveryBlend = false;
     this.setTurnDirection(null);
 
     const prevNonLoco =
-      this.currentAction && this.currentAction !== this.idleAction && this.currentAction.isRunning()
+      this.currentAction &&
+      this.currentAction !== this.idleAction &&
+      this.currentAction !== this.activeDodgeLowerAction &&
+      this.currentAction.isRunning()
         ? this.currentAction
         : null;
 
@@ -921,6 +1152,7 @@ export class BossCharacter {
       this.walkBackAction,
       this.strafeLeftAction,
       this.strafeRightAction,
+      this.runAction,
     ]);
     for (const a of this.actions.values()) {
       if (a !== action && a !== prevNonLoco && !locoSet.has(a)) {
@@ -977,23 +1209,68 @@ export class BossCharacter {
   private advanceCrossfade(delta: number): void {
     const fadeDur = Math.max(0.08, this.locomotionFadeDuration);
     const step = delta / fadeDur;
-    if (this.isLocomotionActive) {
+
+    if (this.isRepositionActive) {
+      this.locomotionMasterWeight = Math.max(0.0, this.locomotionMasterWeight - step);
+      this.repositionCrossfadeWeight = Math.min(1.0, this.repositionCrossfadeWeight + step);
+    } else if (this.isLocomotionActive) {
       this.locomotionMasterWeight = Math.min(1.0, this.locomotionMasterWeight + step);
-      if (this.outgoingAction) {
-        if (this.locomotionMasterWeight >= 1.0) {
-          this.outgoingAction.stop();
-          this.outgoingAction.setEffectiveWeight(0);
-          this.outgoingAction = null;
-        } else {
-          this.outgoingAction.setEffectiveWeight(1.0 - this.locomotionMasterWeight);
-        }
-      }
+      this.repositionCrossfadeWeight = Math.max(0.0, this.repositionCrossfadeWeight - step);
     } else {
       this.locomotionMasterWeight = Math.max(0.0, this.locomotionMasterWeight - step);
+      this.repositionCrossfadeWeight = Math.max(0.0, this.repositionCrossfadeWeight - step);
+    }
+
+    // Apply split dodge lower + 2H upper guard weights
+    if (this.activeDodgeLowerAction) {
+      if (this.repositionCrossfadeWeight <= 0.001 && !this.isRepositionActive) {
+        this.activeDodgeLowerAction.setEffectiveWeight(0);
+        this.activeDodgeLowerAction.stop();
+        this.activeDodgeLowerAction = null;
+        this.activeDodgeDirection = null;
+      } else {
+        this.activeDodgeLowerAction.setEffectiveWeight(this.repositionCrossfadeWeight);
+      }
+    }
+    if (this.repositionUpperGuardAction) {
+      if (this.repositionCrossfadeWeight <= 0.001 && !this.isRepositionActive) {
+        this.repositionUpperGuardAction.setEffectiveWeight(0);
+        if (this.repositionUpperGuardAction.isRunning()) {
+          this.repositionUpperGuardAction.stop();
+        }
+      } else {
+        if (!this.repositionUpperGuardAction.isRunning()) {
+          this.repositionUpperGuardAction.play();
+        }
+        this.repositionUpperGuardAction.setEffectiveWeight(this.repositionCrossfadeWeight);
+      }
+    }
+
+    const fullBodyWeight = Math.max(0.0, 1.0 - this.locomotionMasterWeight - this.repositionCrossfadeWeight);
+
+    if (this.outgoingAction) {
+      const targetOutWeight = Math.max(0.0, 1.0 - Math.max(this.locomotionMasterWeight, this.repositionCrossfadeWeight));
+      if (this.isLocomotionActive && this.locomotionMasterWeight >= 1.0) {
+        this.outgoingAction.stop();
+        this.outgoingAction.setEffectiveWeight(0);
+        this.outgoingAction = null;
+      } else if (this.isRepositionActive && this.repositionCrossfadeWeight >= 1.0) {
+        this.outgoingAction.stop();
+        this.outgoingAction.setEffectiveWeight(0);
+        this.outgoingAction = null;
+      } else if (this.isLocomotionActive || this.isRepositionActive) {
+        this.outgoingAction.setEffectiveWeight(targetOutWeight);
+      }
+    }
+
+    if (!this.isLocomotionActive && !this.isRepositionActive) {
       const activeFullBody =
-        this.currentAttackAction ?? (this.currentAction !== this.idleAction ? this.currentAction : null);
+        this.currentAttackAction ??
+        (this.currentAction !== this.idleAction && this.currentAction !== this.activeDodgeLowerAction
+          ? this.currentAction
+          : null);
       if (activeFullBody && (!this.outgoingAction || !this.outgoingAction.isRunning())) {
-        activeFullBody.setEffectiveWeight(1.0 - this.locomotionMasterWeight);
+        activeFullBody.setEffectiveWeight(fullBodyWeight);
       }
     }
     if (this.outgoingAction && !this.outgoingAction.isRunning()) {
@@ -1008,6 +1285,34 @@ export class BossCharacter {
     arenaRadius: number,
     arena?: any,
   ): void {
+    // Measure actual ground displacement speed to drive anti-slide stride cadence
+    if (this.hasPrevWorldPos && delta > 1e-4) {
+      const dx = this.group.position.x - this.prevWorldPos.x;
+      const dz = this.group.position.z - this.prevWorldPos.z;
+      this.actualGroundSpeed = Math.hypot(dx, dz) / delta;
+    } else {
+      this.actualGroundSpeed = 0;
+      this.hasPrevWorldPos = true;
+    }
+    this.prevWorldPos.copy(this.group.position);
+
+    // Advance continuous monotonic stride phase whenever locomotion or turning is active
+    const activeMoveWeight =
+      this.currentWeights.walkForward +
+      this.currentWeights.walkBack +
+      this.currentWeights.strafeLeft +
+      this.currentWeights.strafeRight +
+      this.currentWeights.run;
+    const activeTurnWeight = Math.min(1.0, this.currentTurnLeftWeight + this.currentTurnRightWeight);
+    if (this.locomotionMasterWeight > 0.01 && (activeMoveWeight > 0.02 || activeTurnWeight > 0.02)) {
+      const denom = 1.65 + 1.35 * this.currentWeights.run;
+      const moveCadence =
+        activeMoveWeight > 0.02 ? THREE.MathUtils.clamp(this.actualGroundSpeed / denom, 0.55, 1.95) : 0;
+      const turnCadence = activeTurnWeight > 0.02 ? 1.05 * activeTurnWeight : 0;
+      const cadence = Math.max(moveCadence, turnCadence);
+      this.locomotionPhase = (this.locomotionPhase + delta * cadence) % 1.0;
+    }
+
     // Advance crossfade & turn layer every tick (even during attack recovery blend-out)
     this.advanceCrossfade(delta);
     this.updateTurnWeights(delta);
@@ -1028,6 +1333,9 @@ export class BossCharacter {
       if (this.turnUpperIdleAction?.isRunning() && this.turnUpperIdleAction.enabled) {
         upperWeightSum += this.turnUpperIdleAction.getEffectiveWeight();
       }
+      if (this.repositionUpperGuardAction?.isRunning() && this.repositionUpperGuardAction.enabled) {
+        upperWeightSum += this.repositionUpperGuardAction.getEffectiveWeight();
+      }
 
       let lowerWeightSum = fullBodyWeightSum;
       if (this.turnLeftAction?.isRunning() && this.turnLeftAction.enabled) {
@@ -1036,9 +1344,19 @@ export class BossCharacter {
       if (this.turnRightAction?.isRunning() && this.turnRightAction.enabled) {
         lowerWeightSum += this.turnRightAction.getEffectiveWeight();
       }
+      if (this.activeDodgeLowerAction?.isRunning() && this.activeDodgeLowerAction.enabled) {
+        lowerWeightSum += this.activeDodgeLowerAction.getEffectiveWeight();
+      }
 
       if (this.state !== 'dead' && (upperWeightSum < 0.05 || lowerWeightSum < 0.05)) {
-        if (this.currentAttackAction && this.currentAttackAction.isRunning()) {
+        if (this.isRepositionActive && this.activeDodgeLowerAction && this.repositionUpperGuardAction) {
+          this.activeDodgeLowerAction.enabled = true;
+          this.activeDodgeLowerAction.setEffectiveWeight(1.0);
+          this.activeDodgeLowerAction.play();
+          this.repositionUpperGuardAction.enabled = true;
+          this.repositionUpperGuardAction.setEffectiveWeight(1.0);
+          this.repositionUpperGuardAction.play();
+        } else if (this.currentAttackAction && this.currentAttackAction.isRunning()) {
           this.currentAttackAction.enabled = true;
           this.currentAttackAction.setEffectiveWeight(1.0);
         } else if (!this.isLocomotionActive && this.currentAction && this.currentAction !== this.idleAction && this.currentAction.isRunning()) {
@@ -1057,6 +1375,21 @@ export class BossCharacter {
         }
       }
 
+      if (this.state === 'reposition' && this.activeDodgeLowerAction && this.kinematicController) {
+        const airProg = this.kinematicController.getAirborneProgress();
+        if (airProg >= 0) {
+          // Per-direction apex hang-time slow-down from BOSS_CONFIG.repositionAirSlowdowns
+          const hangSlowdown =
+            BOSS_CONFIG.repositionAirSlowdowns[this.activeDodgeDirection ?? 'back'] ?? 0.60;
+          const apexFactor = 1.0 - hangSlowdown * Math.sin(Math.PI * airProg);
+          this.activeDodgeLowerAction.setEffectiveTimeScale(this.repositionBaseTimeScale * apexFactor);
+        } else if (this.kinematicController.currentPhase === 'Windup') {
+          this.activeDodgeLowerAction.setEffectiveTimeScale(this.repositionBaseTimeScale * 1.1);
+        } else {
+          this.activeDodgeLowerAction.setEffectiveTimeScale(this.repositionBaseTimeScale * 1.0);
+        }
+      }
+
       this.mixer.update(delta);
     }
     if (this.kinematicController) {
@@ -1065,6 +1398,9 @@ export class BossCharacter {
       if (rootMotionDelta.lengthSq() > 0) {
         this.group.position.add(rootMotionDelta);
       }
+      this.group.position.y = this.state === 'reposition' ? this.kinematicController.currentDodgeHeight : 0;
+    } else if (this.state !== 'reposition') {
+      this.group.position.y = 0;
     }
     if (this.handBone) {
       this.handBone.updateMatrixWorld(true);
@@ -1075,7 +1411,7 @@ export class BossCharacter {
         this.state !== 'dead' &&
         this.state !== 'stagger' &&
         this.state !== 'phaseTransition' &&
-        this.isLocomotionActive;
+        (this.isLocomotionActive || this.isRepositionActive || this.repositionCrossfadeWeight > 0.05);
       this.twoHandIK.update(delta, this.ikGripScratch, shouldHoldTwoHanded);
     }
     if (this.modelScene) {
@@ -1221,6 +1557,9 @@ export class BossCharacter {
     this.poise = newPoise;
 
     if (triggerStagger) {
+      this.isRepositionActive = false;
+      this.repositionCrossfadeWeight = 0;
+      this.group.position.y = 0;
       this.state = 'stagger';
       this.stateTimer = 0;
       this.currentAttack = null;
@@ -1232,6 +1571,7 @@ export class BossCharacter {
       this.playAction('hit', 0.12, THREE.LoopOnce, true, 0.8);
     }
 
+    this.ai.onDamaged?.(damage, poiseDamage);
     return true;
   }
 
@@ -1310,8 +1650,8 @@ export class BossCharacter {
     }
 
     // Schmitt-trigger hysteresis when stationary/wide-flanked prevents 60Hz clip-chatter twitching
-    const enterThreshold = 0.20; // ~11.5 deg to start turn clip
-    const exitThreshold = 0.05;  // ~2.9 deg to finish turn clip
+    const enterThreshold = 0.11; // ~6.3 deg to start turn clip immediately without sliding
+    const exitThreshold = 0.035; // ~2.0 deg to finish turn clip cleanly
     if (this.turnDirection === null) {
       if (diff > enterThreshold) {
         this.setTurnDirection('left');
@@ -1406,8 +1746,19 @@ export class BossCharacter {
     this.currentUpperActionName = 'idle';
     this.currentLowerActionName = 'idle';
 
-    // Reset turn animations
+    // Reset turn & reposition animations
     this.setTurnDirection(null);
+    this.isRepositionActive = false;
+    this.repositionCrossfadeWeight = 0;
+    this.activeDodgeLowerAction = null;
+    this.activeDodgeDirection = null;
+    for (const action of this.dodgeLowerActions.values()) {
+      action.stop();
+      action.reset();
+      action.setEffectiveWeight(0);
+    }
+    this.repositionUpperGuardAction?.stop();
+    this.repositionUpperGuardAction?.setEffectiveWeight(0);
     this.currentTurnLeftWeight = 0;
     this.currentTurnRightWeight = 0;
     this.targetTurnLeftWeight = 0;
@@ -1425,6 +1776,10 @@ export class BossCharacter {
     this.group.position.y = 0;
     this.group.rotation.set(0, Math.PI, 0);
     this.group.updateMatrixWorld(true);
+    this.prevWorldPos.copy(this.group.position);
+    this.hasPrevWorldPos = true;
+    this.actualGroundSpeed = 0;
+    this.locomotionPhase = 0;
 
     this.weapon.resetMaterialColor();
   }
@@ -1435,6 +1790,11 @@ export class BossCharacter {
     this.turnLeftAction?.stop();
     this.turnRightAction?.stop();
     this.turnUpperIdleAction?.stop();
+    this.repositionUpperGuardAction?.stop();
+    for (const action of this.dodgeLowerActions.values()) {
+      action.stop();
+    }
+    this.dodgeLowerActions.clear();
     this.splitClips.clear();
     if (this.mixer) {
       this.mixer.stopAllAction();

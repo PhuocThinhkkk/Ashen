@@ -806,4 +806,290 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     expect(maxGripDist).toBeLessThan(0.05);
     expect(turnFlipCount).toBeLessThanOrEqual(2);
   });
+
+  test('Browser: Post-attack strafing and turning advance leg animation times instead of freezing at frame 0', async ({
+    page,
+  }) => {
+    test.setTimeout(45_000);
+    await page.goto('/');
+    await page.waitForFunction(() => {
+      const d = window.__THREE_GAME_DIAGNOSTICS__;
+      return d && d.assetsLoaded === true && (d.frame ?? 0) > 15;
+    });
+
+    // 1. Trigger a full attack so locomotion actions stop (master -> 0), then wait for recovery to STRAFE_INSPECT
+    await page.evaluate(() => {
+      window.__THREE_GAME_TEST_HOOKS__?.setPlayerPosition?.({ x: 0, y: 0, z: 6.0 });
+      window.__THREE_GAME_TEST_HOOKS__?.setBossPosition?.({ x: 0, y: 0, z: 0 });
+      window.__THREE_GAME_TEST_HOOKS__?.triggerBossAttack?.('downward');
+    });
+
+    await page.waitForFunction(() => {
+      const ai = window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.();
+      return ai && ai.subgoal === 'STRAFE_INSPECT' && ai.locomotionMasterWeight > 0.8;
+    }, { timeout: 6500 });
+
+    // 2. Force strafe_left post-attack and sample strafeLeftTime across frames
+    await page.evaluate(() => {
+      window.__THREE_GAME_TEST_HOOKS__?.setBossSubgoal?.({
+        type: 'STRAFE_INSPECT',
+        duration: 3.0,
+        timer: 0,
+        strafeDir: -1,
+      });
+      window.__THREE_GAME_TEST_HOOKS__?.setBossAttackCooldown?.(3.0);
+    });
+
+    const strafeTimes: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      await page.waitForTimeout(70);
+      const diag = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.());
+      strafeTimes.push(diag.strafeLeftTime);
+    }
+    const distinctStrafeTimes = new Set(strafeTimes.map((t) => Math.round(t * 1000)));
+    expect(distinctStrafeTimes.size, `strafeLeftTime should advance post-attack: ${JSON.stringify(strafeTimes)}`).toBeGreaterThanOrEqual(4);
+
+    // 3. Place player behind boss so turn_left / turn_right leg step triggers and verify its time advances too
+    await page.evaluate(() => {
+      window.__THREE_GAME_TEST_HOOKS__?.setPlayerPosition?.({ x: -3.5, y: 0, z: -2.0 });
+    });
+
+    const turnTimes: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      await page.waitForTimeout(55);
+      const diag = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.());
+      if (diag.turnDirection === 'left') turnTimes.push(diag.turnLeftTime);
+      else if (diag.turnDirection === 'right') turnTimes.push(diag.turnRightTime);
+    }
+    const distinctTurnTimes = new Set(turnTimes.map((t) => Math.round(t * 1000)));
+    expect(distinctTurnTimes.size, `turn leg time should advance: ${JSON.stringify(turnTimes)}`).toBeGreaterThanOrEqual(2);
+  });
+
+  // ---------------------------------------------------------------------------
+  // 6. MALENIA-STYLE DIRECTIONAL JUMP REPOSITION, OBSTACLE CHECKS, RUN & LIGHT
+  // ---------------------------------------------------------------------------
+  test('Smart jump direction avoids arena perimeter walls and obstacles', () => {
+    const mockBoss: any = {
+      state: 'idle',
+      stateTimer: 0,
+      isPhase2: false,
+      radius: 1.1,
+      group: new THREE.Group(),
+      distanceTo: (p: THREE.Vector3) => mockBoss.group.position.distanceTo(p),
+      faceTarget: () => {},
+      updateLocomotionWeights: () => {},
+      startAttackAction: () => {},
+      endAttackAction: () => {},
+      startRepositionJump: () => 0.85,
+    };
+
+    // Place boss backed close against North perimeter wall (z = -19.2) facing South (+Z player)
+    mockBoss.group.position.set(0, 0, -19.2);
+    mockBoss.group.rotation.y = Math.PI; // facing +Z toward player
+
+    const ai = new BossAI(mockBoss);
+    const playerPos = new THREE.Vector3(0, 0, -14.0);
+
+    // Back jump (-Z) would slam outside arenaRadius (21.0), so AI must choose unobstructed lateral/open direction
+    const evadeChoice = ai.selectSmartJumpDirection(playerPos, undefined, 21.0, 'evade');
+    expect(evadeChoice.dir).not.toBe('back');
+    const landingPos = mockBoss.group.position
+      .clone()
+      .addScaledVector(evadeChoice.worldMoveDir, evadeChoice.distance);
+    expect(landingPos.length()).toBeLessThanOrEqual(21.0 - mockBoss.radius - 0.59);
+
+    // Also test against an explicit blocker mesh directly to boss's left (-X relative to player direction when facing -Z)
+    mockBoss.group.position.set(0, 0, 0);
+    mockBoss.group.rotation.y = 0; // facing -Z
+    const playerFront = new THREE.Vector3(0, 0, -5.0);
+    const leftWall = new THREE.Mesh(
+      new THREE.BoxGeometry(2, 6, 12),
+      new THREE.MeshBasicMaterial(),
+    );
+    leftWall.position.set(-2.5, 3, -1);
+    leftWall.updateMatrixWorld(true);
+    const mockArena = { getCollisionObstacles: () => [leftWall] };
+
+    const circleChoice = ai.selectSmartJumpDirection(playerFront, mockArena, 21.0, 'circle', -1);
+    expect(circleChoice.dir).not.toBe('left');
+  });
+
+  test('Hit burst, flanking exposure, and proactive circling trigger reposition jumps respecting cooldown', () => {
+    const jumps: Array<{ dir: string; dist: number }> = [];
+    const mockBoss: any = {
+      state: 'idle',
+      stateTimer: 0,
+      isPhase2: false,
+      radius: 1.1,
+      group: new THREE.Group(),
+      distanceTo: (p: THREE.Vector3) => mockBoss.group.position.distanceTo(p),
+      faceTarget: () => {},
+      updateLocomotionWeights: () => {},
+      startAttackAction: () => {},
+      endAttackAction: () => {},
+      startRepositionJump: (dir: string, _w: THREE.Vector3, dist: number) => {
+        jumps.push({ dir, dist });
+        mockBoss.state = 'reposition';
+        return 0.75;
+      },
+    };
+    mockBoss.group.position.set(0, 0, 0);
+    mockBoss.group.rotation.y = 0; // facing -Z
+
+    const ai = new BossAI(mockBoss);
+    const playerClose: PlayerCombatSnapshot = {
+      position: new THREE.Vector3(0, 0, -2.5),
+      velocity: new THREE.Vector3(),
+      isHealing: false,
+      isAttacking: false,
+      isStaggered: false,
+    };
+
+    // 1. Burst hits trigger reactive evade jump
+    ai.onDamaged(20, 15);
+    ai.onDamaged(20, 15);
+    ai.update(0.016, playerClose, undefined, 21.0);
+    expect(jumps.length).toBe(1);
+    expect(jumps[0].dist).toBeGreaterThanOrEqual(5.8);
+    expect(mockBoss.state).toBe('reposition');
+    expect(ai.repositionCooldown).toBeGreaterThan(2.5);
+
+    // 2. After landing, taking another burst during active cooldown MUST NOT spam jump
+    for (let i = 0; i < 120; i++) {
+      ai.update(0.016, playerClose, undefined, 21.0);
+    }
+    expect(mockBoss.state).not.toBe('reposition');
+    const prevCount = jumps.length;
+    ai.onDamaged(20, 15);
+    ai.onDamaged(20, 15);
+    ai.update(0.016, playerClose, undefined, 21.0);
+    expect(jumps.length).toBe(prevCount);
+
+    // 3. When player is behind boss, AI takes brief grounded REPOSITION_ALIGN beat to face player before launching
+    mockBoss.state = 'idle';
+    mockBoss.group.rotation.y = 0; // facing -Z
+    ai.clearGoalStack();
+    ai.repositionCooldown = 0;
+    const playerBehind = new THREE.Vector3(0, 0, 3.5); // behind (+Z)
+    ai.triggerRepositionJump(playerBehind, undefined, 21.0, 'escape_flank');
+    expect(ai.getCurrentSubgoal()?.type).toBe('REPOSITION_ALIGN');
+  });
+
+  test('Browser: Directional jump maintains 2H greatsword grip, smooth facing turn, long leap, sprint run, and light attack', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    await page.goto('/');
+    await page.waitForFunction(() => {
+      const d = window.__THREE_GAME_DIAGNOSTICS__;
+      return d && d.assetsLoaded === true && (d.frame ?? 0) > 15;
+    });
+
+    // 1. Trigger a long backward evade jump while player starts flanked to the right -> verify 2H upper mask, IK grip, & rotation
+    await page.evaluate(() => {
+      window.__THREE_GAME_TEST_HOOKS__?.triggerRestart?.();
+      window.__THREE_GAME_TEST_HOOKS__?.setBossPosition?.({ x: 0, y: 0, z: 0 });
+      window.__THREE_GAME_TEST_HOOKS__?.setPlayerPosition?.({ x: 4.5, y: 0, z: 2.0 });
+    });
+    const startSnap = await page.evaluate(() => ({
+      pos: window.__THREE_GAME_DIAGNOSTICS__!.boss.position,
+      yaw: window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.()?.yaw ?? 0,
+    }));
+
+    await page.evaluate(() => {
+      window.__THREE_GAME_TEST_HOOKS__?.triggerBossReposition?.('back', 'evade');
+    });
+
+    let sawActiveJump = false;
+    let maxGripDuringJump = 0;
+    let minIkDuringJump = 1;
+    let maxYDuringJump = 0;
+    for (let i = 0; i < 30; i++) {
+      await page.waitForTimeout(60);
+      const diag = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.());
+      const posY = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.boss.position.y ?? 0);
+      if (posY > maxYDuringJump) maxYDuringJump = posY;
+      if (diag?.isRepositionActive) {
+        if (!sawActiveJump && posY > 0.35) {
+          await page.screenshot({ path: 'artifacts/screenshots/boss-malenia-jump-2h.png', fullPage: true });
+        }
+        sawActiveJump = true;
+        expect(diag.upperClip).toBe('idle');
+        expect(diag.lowerClip).toBe('dodge_back');
+        if (diag.twoHandIKWeight < minIkDuringJump) minIkDuringJump = diag.twoHandIKWeight;
+        if (diag.leftHandGripDistance > maxGripDuringJump) maxGripDuringJump = diag.leftHandGripDistance;
+      }
+    }
+
+    expect(sawActiveJump).toBe(true);
+    expect(maxYDuringJump).toBeGreaterThan(0.35);
+    expect(maxYDuringJump).toBeLessThan(0.85);
+    expect(minIkDuringJump).toBeGreaterThan(0.8);
+    expect(maxGripDuringJump).toBeLessThan(0.12);
+
+    // Wait for landing return to locomotion / counter and verify farther displacement & grounded landing
+    await page.waitForFunction(() => {
+      const d = window.__THREE_GAME_DIAGNOSTICS__;
+      return d && d.boss.state !== 'reposition' && d.boss.subgoal !== 'REPOSITION_ALIGN';
+    }, { timeout: 6000 });
+
+    const endSnap = await page.evaluate(() => ({
+      pos: window.__THREE_GAME_DIAGNOSTICS__!.boss.position,
+      yaw: window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.()?.yaw ?? 0,
+    }));
+    const jumpDist = Math.hypot(endSnap.pos.x - startSnap.pos.x, endSnap.pos.z - startSnap.pos.z);
+    expect(jumpDist).toBeGreaterThan(5.8);
+    expect(endSnap.pos.y).toBeCloseTo(0, 2);
+
+    // 1b. Verify remaining directional jumps ('left', 'right', 'front') maintain 2H upper mask & IK grip
+    for (const dir of ['left', 'right', 'front'] as const) {
+      await page.evaluate((d) => {
+        window.__THREE_GAME_TEST_HOOKS__?.triggerRestart?.();
+        window.__THREE_GAME_TEST_HOOKS__?.setBossPosition?.({ x: 0, y: 0, z: 0 });
+        window.__THREE_GAME_TEST_HOOKS__?.setPlayerPosition?.({ x: 0, y: 0, z: 6.5 });
+        window.__THREE_GAME_TEST_HOOKS__?.triggerBossReposition?.(d, d === 'front' ? 'engage' : 'circle', true);
+      }, dir);
+      await page.waitForTimeout(dir === 'front' ? 220 : 340);
+      const midDiag = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.());
+      expect(midDiag.isRepositionActive).toBe(true);
+      expect(midDiag.upperClip).toBe('idle');
+      expect(midDiag.lowerClip).toBe(`dodge_${dir}`);
+      expect(midDiag.twoHandIKWeight).toBeGreaterThan(0.8);
+      expect(midDiag.leftHandGripDistance).toBeLessThan(0.12);
+    }
+
+    // 2. Verify Sprint ('run') when player is far away (> 7m) during APPROACH
+    await page.evaluate(() => {
+      window.__THREE_GAME_TEST_HOOKS__?.triggerRestart?.();
+      window.__THREE_GAME_TEST_HOOKS__?.setBossPosition?.({ x: 0, y: 0, z: -12 });
+      window.__THREE_GAME_TEST_HOOKS__?.setPlayerPosition?.({ x: 0, y: 0, z: 6 });
+      window.__THREE_GAME_TEST_HOOKS__?.setBossRepositionCooldown?.(10.0);
+      window.__THREE_GAME_TEST_HOOKS__?.setBossSubgoal?.({
+        type: 'APPROACH',
+        duration: 2.0,
+        timer: 0,
+        preferredDistance: 2.65,
+      });
+    });
+
+    await page.waitForTimeout(450);
+    const sprintDiag = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.());
+    expect(sprintDiag.locomotionWeights.run).toBeGreaterThan(0.3);
+    expect(sprintDiag.runTime).toBeGreaterThan(0);
+
+    // 3. Verify Swift Light Attack executes cleanly and returns to locomotion
+    await page.evaluate(() => {
+      window.__THREE_GAME_TEST_HOOKS__?.triggerBossAttack?.('light');
+    });
+    const lightStart = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.());
+    expect(lightStart.activeClip).toBe('attack_light');
+
+    await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.boss.state === 'idle', { timeout: 4000 });
+    expect(consoleErrors).toEqual([]);
+  });
 });

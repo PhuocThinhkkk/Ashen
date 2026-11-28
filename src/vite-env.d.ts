@@ -56,6 +56,7 @@ interface ThreeGameDiagnostics {
       walkBack: number;
       strafeLeft: number;
       strafeRight: number;
+      run?: number;
     };
   };
   assetsLoaded?: boolean;
@@ -109,6 +110,8 @@ interface ThreeGameTestHooks {
   setBossPosition?(pos: { x: number; y: number; z: number }): void;
   setBossAttackCooldown?(cd: number): void;
   setBossSubgoal?(subgoal: any): void;
+  triggerBossReposition?(dir?: 'front' | 'back' | 'left' | 'right', intent?: string, skipAlign?: boolean): string | undefined;
+  setBossRepositionCooldown?(cd: number): void;
   getMusicState?(): any;
   startBossMusic?(): void;
   stopBossMusic?(fade?: number): void;

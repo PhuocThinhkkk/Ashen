@@ -48,13 +48,14 @@ PLAYER_STANDARD_TARGETS = {
 BOSS_STANDARD_TARGETS = {
     "idle": ["great_sword_idle", "idle"],
     "walking": ["great_sword_walk_forward", "walk"],
-    "walk": ["great_sword_walk_forward", "walk"],
-    "walk_forward": ["great_sword_walk_forward", "walk"],
     "walk_backward": ["great_sword_walk_backward"],
-    "walk_back": ["great_sword_walk_backward"],
     "strafe_left": ["great_sword_strafe_left"],
     "strafe_right": ["great_sword_strafe_right"],
     "run": ["great_sword_run", "run"],
+    "dodge_front": ["standing_dodge_forward"],
+    "dodge_back": ["standing_dodge_backward"],
+    "dodge_left": ["standing_dodge_left"],
+    "dodge_right": ["standing_dodge_right"],
     "attack_heavy": ["standing_melee_attack_downward", "attack_heavy"],
     "attack_combo": ["standing_melee_combo_attack_ver_2", "combo_attack"],
     "attack_jump": ["standing_melee_run_jump_attack", "jump_attack"],
@@ -64,7 +65,6 @@ BOSS_STANDARD_TARGETS = {
     "special": ["standing_melee_attack_360_low_heavy_attack", "attack_360", "special"],
     "hit": ["great_sword_impact", "hit"],
     "die": ["great_sword_impact", "hit", "die", "death"],
-    "death": ["great_sword_impact", "hit", "death", "die"],
 }
 
 

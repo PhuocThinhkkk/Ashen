@@ -37,7 +37,11 @@ export class KinematicCombatController {
 
   // Root Motion extraction
   public pendingRootMotionDelta = new THREE.Vector3();
+  public currentDodgeHeight = 0;
   private jumpTargetDistance = BOSS_CONFIG.impulses.jump;
+  private dodgeTargetDistance = 5.0;
+  private dodgeTargetHeight = 1.15;
+  private readonly dodgeWorldDirection = new THREE.Vector3(0, 0, -1);
 
   // Internals
   public mixer: THREE.AnimationMixer;
@@ -182,6 +186,7 @@ export class KinematicCombatController {
     this.isAttacking = false;
     this.isTrailActive = false;
     this.activeSwingIndex = -1;
+    this.currentDodgeHeight = 0;
     this.jumpTargetDistance = BOSS_CONFIG.impulses.jump;
 
     // Set target hitbox bone (Kick targets LeftFoot, melee attacks target RightHand)
@@ -208,6 +213,7 @@ export class KinematicCombatController {
     this.prevTime = 0;
     this.firedTriggers.clear();
     this.pendingRootMotionDelta.set(0, 0, 0);
+    this.currentDodgeHeight = 0;
     this.jumpTargetDistance = BOSS_CONFIG.impulses.jump;
     this.activeHitboxBone = this.rightHandBone;
   }
@@ -218,6 +224,18 @@ export class KinematicCombatController {
       BOSS_CONFIG.jumpMinDistance,
       BOSS_CONFIG.impulses.jump,
     );
+  }
+
+  public setDodgeMotion(worldDirection: THREE.Vector3, distanceMeters: number, heightMeters = 1.15): void {
+    this.dodgeWorldDirection.copy(worldDirection);
+    this.dodgeWorldDirection.y = 0;
+    if (this.dodgeWorldDirection.lengthSq() > 1e-6) {
+      this.dodgeWorldDirection.normalize();
+    } else {
+      this.dodgeWorldDirection.set(0, 0, -1);
+    }
+    this.dodgeTargetDistance = Math.max(0, distanceMeters);
+    this.dodgeTargetHeight = Math.max(0, heightMeters);
   }
 
   /**
@@ -242,8 +260,9 @@ export class KinematicCombatController {
     }
     this.prevTime = time;
 
-    // Frame calculation (1-indexed @ 60fps)
-    const rawFrame = Math.floor(time * 60) + 1;
+    // Frame calculation (1-indexed @ action FPS)
+    const fps = cfg?.fps || 60;
+    const rawFrame = Math.floor(time * fps) + 1;
     this.currentFrame = cfg ? Math.min(cfg.totalFrames, rawFrame) : rawFrame;
 
     // Determine current phase
@@ -284,8 +303,8 @@ export class KinematicCombatController {
         (tw) => this.currentFrame >= tw.startFrame && this.currentFrame <= tw.endFrame,
       );
 
-      // 2. TimeScale-invariant analytical Root Motion Extraction for attack_jump
-      // Evaluates cumulative displacement D(animTime) so Phase 1 & Phase 2 travel the exact same distance
+      // 2. TimeScale-invariant analytical Root Motion Extraction for attack_jump & directional dodge jumps
+      // Evaluates cumulative displacement D(animTime) so movement tracks the airborne arc with zero skating
       if (cfg.rootMotion.type === 'Root Motion' && cfg.id === 'attack_jump') {
         const forward = new THREE.Vector3(
           -Math.sin(characterFacingRotationY),
@@ -299,6 +318,16 @@ export class KinematicCombatController {
         if (deltaDist > 0) {
           this.pendingRootMotionDelta.addScaledVector(forward, deltaDist);
         }
+      } else if (cfg.rootMotion.type === 'Root Motion' && cfg.id.startsWith('dodge_')) {
+        const deltaDist =
+          this.evalDodgeDisplacement(time, cfg, this.dodgeTargetDistance) -
+          this.evalDodgeDisplacement(prevAnimTime, cfg, this.dodgeTargetDistance);
+        if (deltaDist > 0) {
+          this.pendingRootMotionDelta.addScaledVector(this.dodgeWorldDirection, deltaDist);
+        }
+        this.currentDodgeHeight = this.evalDodgeHeight(time, cfg, this.dodgeTargetHeight);
+      } else {
+        this.currentDodgeHeight = 0;
       }
 
       // 3. VFX Triggers
@@ -346,6 +375,56 @@ export class KinematicCombatController {
     const dAir = airDur * vAir * 0.5 * (1 - Math.cos(Math.PI * uAir));
 
     return (dRun + dAir) * scale;
+  }
+
+  /**
+   * Computes smooth cumulative hop displacement over the Airborne window of dodge_front/back/left/right
+   * so feet remain planted during push-off windup and landing recovery.
+   */
+  private evalDodgeDisplacement(
+    animTimeSec: number,
+    cfg: KinematicActionConfig,
+    targetDistance: number,
+  ): number {
+    const airbornePhase = cfg.phases.find((p) => p.type === 'Airborne');
+    const fps = cfg.fps || 60;
+    const airStartT = airbornePhase ? (airbornePhase.startFrame - 1) / fps : 0.12;
+    const airEndT = airbornePhase ? (airbornePhase.endFrame - 1) / fps : Math.max(airStartT + 0.15, cfg.duration * 0.72);
+    const airDur = Math.max(1e-4, airEndT - airStartT);
+
+    const u = THREE.MathUtils.clamp((animTimeSec - airStartT) / airDur, 0, 1);
+    return targetDistance * 0.5 * (1 - Math.cos(Math.PI * u));
+  }
+
+  /**
+   * Computes parabolic airborne elevation with gentle apex hang-time bias
+   * strictly within the Airborne frames so takeoff & landing stay grounded at y = 0.
+   */
+  private evalDodgeHeight(
+    animTimeSec: number,
+    cfg: KinematicActionConfig,
+    peakHeight: number,
+  ): number {
+    const airbornePhase = cfg.phases.find((p) => p.type === 'Airborne');
+    const fps = cfg.fps || 60;
+    const airStartT = airbornePhase ? (airbornePhase.startFrame - 1) / fps : 0.12;
+    const airEndT = airbornePhase ? (airbornePhase.endFrame - 1) / fps : Math.max(airStartT + 0.15, cfg.duration * 0.72);
+    if (animTimeSec <= airStartT || animTimeSec >= airEndT) {
+      return 0;
+    }
+    const u = (animTimeSec - airStartT) / Math.max(1e-4, airEndT - airStartT);
+    return peakHeight * Math.pow(Math.sin(Math.PI * u), 0.78);
+  }
+
+  /**
+   * Returns normalized airborne progress [0..1] while in Airborne phase, or -1 if grounded.
+   */
+  public getAirborneProgress(): number {
+    if (!this.currentConfig || this.currentPhase !== 'Airborne') return -1;
+    const airbornePhase = this.currentConfig.phases.find((p) => p.type === 'Airborne');
+    if (!airbornePhase) return -1;
+    const span = Math.max(1, airbornePhase.endFrame - airbornePhase.startFrame);
+    return THREE.MathUtils.clamp((this.currentFrame - airbornePhase.startFrame) / span, 0, 1);
   }
 
   /**

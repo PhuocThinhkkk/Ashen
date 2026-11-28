@@ -456,7 +456,9 @@ export class RawAnimationStage {
     }
 
     targetAction.reset();
-    const isLoop = ['idle', 'walking', 'walk'].includes(resolvedClipName.toLowerCase());
+    const isLoop = ['idle', 'walking', 'walk', 'walk_backward', 'strafe_left', 'strafe_right', 'run'].includes(
+      resolvedClipName.toLowerCase(),
+    );
     if (isLoop) {
       targetAction.setLoop(THREE.LoopRepeat, Infinity);
       targetAction.clampWhenFinished = false;

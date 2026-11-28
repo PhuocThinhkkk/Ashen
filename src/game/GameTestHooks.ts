@@ -141,6 +141,18 @@ export function installGameTestHooks(game: Game): void {
       lowerClip: g.boss.currentLowerActionName,
       turnDirection: g.boss.turnDirection,
       yaw: g.boss.group.rotation.y,
+      strafeLeftTime: g.boss.strafeLeftAction?.time ?? 0,
+      strafeRightTime: g.boss.strafeRightAction?.time ?? 0,
+      turnLeftTime: g.boss.turnLeftAction?.time ?? 0,
+      turnRightTime: g.boss.turnRightAction?.time ?? 0,
+      runTime: g.boss.runAction?.time ?? 0,
+      repositionCooldown: g.boss.ai.repositionCooldown,
+      recentHitCount: g.boss.ai.recentHitTimestamps.length,
+      isRepositionActive: g.boss.isRepositionActive,
+      activeDodgeDirection: g.boss.activeDodgeDirection,
+      dodgeActionRunning: !!g.boss.activeDodgeLowerAction?.isRunning(),
+      repositionUpperWeight: g.boss.repositionUpperGuardAction?.getEffectiveWeight() ?? 0,
+      repositionLowerWeight: g.boss.activeDodgeLowerAction?.getEffectiveWeight() ?? 0,
       leftHandGripDistance: g.boss.getLeftHandGripDistance(),
       twoHandIKWeight: g.boss.twoHandIK.gripWeight,
       hitboxDebugVisible: g.hitboxDebugOverlay.isVisible,
@@ -149,11 +161,19 @@ export function installGameTestHooks(game: Game): void {
         (g.boss.walkForwardAction?.isRunning() ? g.boss.walkForwardAction.getEffectiveWeight() : 0) +
         (g.boss.walkBackAction?.isRunning() ? g.boss.walkBackAction.getEffectiveWeight() : 0) +
         (g.boss.strafeLeftAction?.isRunning() ? g.boss.strafeLeftAction.getEffectiveWeight() : 0) +
-        (g.boss.strafeRightAction?.isRunning() ? g.boss.strafeRightAction.getEffectiveWeight() : 0),
+        (g.boss.strafeRightAction?.isRunning() ? g.boss.strafeRightAction.getEffectiveWeight() : 0) +
+        (g.boss.runAction?.isRunning() ? g.boss.runAction.getEffectiveWeight() : 0),
       fullBodyActionRunningCount: Array.from((g.boss.actions as Map<string, THREE.AnimationAction>).values()).filter(
         (a) => a.isRunning() && a.enabled && a.getEffectiveWeight() > 0.05,
       ).length,
     }),
+    triggerBossReposition: (dir?: 'front' | 'back' | 'left' | 'right', intent: any = 'evade', skipAlign = false) => {
+      g.boss.ai.repositionCooldown = 0;
+      return g.boss.ai.triggerRepositionJump(g.player.group.position, g.arena, g.arena.radius, intent, dir, skipAlign);
+    },
+    setBossRepositionCooldown: (cd: number) => {
+      g.boss.ai.repositionCooldown = cd;
+    },
     queueBossCombo: (openerKey: string, followupKey: string) => {
       const opener = BOSS_ATTACKS[openerKey] || BOSS_ATTACKS.combo;
       const followup = BOSS_ATTACKS[followupKey] || BOSS_ATTACKS.downward;
