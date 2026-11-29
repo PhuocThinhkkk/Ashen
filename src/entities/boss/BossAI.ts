@@ -1331,6 +1331,7 @@ export class BossAI {
     // Exact-frame roar shockwave trigger at frame 15 (~0.48s at 30fps)
     if (b.stateTimer >= 0.48 && !b.hasTriggeredRoarShockwave) {
       b.hasTriggeredRoarShockwave = true;
+      b.weapon.enablePhase2LightningFlame();
       b.vfxSystem?.spawnRoarShockwave(b.position, 12.0);
       b.onRoarShockwave?.(b.position);
 

@@ -1429,6 +1429,7 @@ export class BossCharacter {
       this.greatswordGroup.updateMatrixWorld(true);
       this.bladeHitbox.updateMatrixWorld(true);
     }
+    this.weapon.update(delta);
 
     // Dynamic bone-tracked weapon trail following the physical blade across active swing frames
     const trailShouldBeActive =
@@ -1440,8 +1441,11 @@ export class BossCharacter {
       if (!this.isBossTrailActive) {
         this.isBossTrailActive = true;
         this.hasSpawnedSlashArc = true;
-        const trailColor = this.currentAttack?.isHeavy ? 0xff4411 : 0xff7722;
-        this.vfxSystem?.beginBladeTrail('boss', trailColor, this.currentAttack?.isHeavy ? 2.6 : 2.2);
+        const trailColor = this.isPhase2
+          ? (this.currentAttack?.isHeavy ? 0xffbb00 : 0xffe033)
+          : (this.currentAttack?.isHeavy ? 0xff4411 : 0xff7722);
+        const trailIntensity = this.isPhase2 ? 3.0 : (this.currentAttack?.isHeavy ? 2.6 : 2.2);
+        this.vfxSystem?.beginBladeTrail('boss', trailColor, trailIntensity);
       }
       const seg = this.getWeaponBladeSegment(this.trailBaseScratch, this.trailTipScratch);
       this.vfxSystem?.pushBladeTrailSample('boss', seg.base, seg.tip);
@@ -1722,6 +1726,7 @@ export class BossCharacter {
     this.hasTriggeredRoarShockwave = false;
     this.telegraphGlow = 0;
     this.isAttackActiveFrames = false;
+    this.weapon.disablePhase2LightningFlame();
     if (this.isBossTrailActive) {
       this.isBossTrailActive = false;
       this.vfxSystem?.endBladeTrail('boss');
