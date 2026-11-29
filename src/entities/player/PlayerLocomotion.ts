@@ -284,28 +284,6 @@ export class PlayerLocomotion {
       player.startDrink();
     }
 
-    // Check Attack input - disabled while drinking
-    if (!player.isDrinking) {
-      if (inputs.lightAttack && player.stamina >= PLAYER_ATTACKS.light1.staminaCost) {
-        if (lockedTargetPos) {
-          const dx = lockedTargetPos.x - player.group.position.x;
-          const dz = lockedTargetPos.z - player.group.position.z;
-          player.group.rotation.y = Math.atan2(-dx, -dz);
-        }
-        player.startAttack(PLAYER_ATTACKS.light1, 1);
-        return;
-      }
-      if (inputs.heavyAttack && player.stamina >= PLAYER_ATTACKS.heavy.staminaCost) {
-        if (lockedTargetPos) {
-          const dx = lockedTargetPos.x - player.group.position.x;
-          const dz = lockedTargetPos.z - player.group.position.z;
-          player.group.rotation.y = Math.atan2(-dx, -dz);
-        }
-        player.startAttack(PLAYER_ATTACKS.heavy, 0);
-        return;
-      }
-    }
-
     // Camera-relative direction calculation
     const sinYaw = Math.sin(cameraYaw);
     const cosYaw = Math.cos(cameraYaw);
@@ -317,6 +295,32 @@ export class PlayerLocomotion {
     const moveDirX = inputs.move.x * rightX - inputs.move.y * fwdX;
     const moveDirZ = inputs.move.x * rightZ - inputs.move.y * fwdZ;
     const moveMag = Math.sqrt(moveDirX * moveDirX + moveDirZ * moveDirZ);
+
+    // Check Attack input - disabled while drinking
+    if (!player.isDrinking) {
+      if (inputs.lightAttack && player.stamina >= PLAYER_ATTACKS.light1.staminaCost) {
+        if (lockedTargetPos) {
+          const dx = lockedTargetPos.x - player.group.position.x;
+          const dz = lockedTargetPos.z - player.group.position.z;
+          player.group.rotation.y = Math.atan2(-dx, -dz);
+        } else if (moveMag > 0.05) {
+          player.group.rotation.y = Math.atan2(-moveDirX, -moveDirZ);
+        }
+        player.startAttack(PLAYER_ATTACKS.light1, 1);
+        return;
+      }
+      if (inputs.heavyAttack && player.stamina >= PLAYER_ATTACKS.heavy.staminaCost) {
+        if (lockedTargetPos) {
+          const dx = lockedTargetPos.x - player.group.position.x;
+          const dz = lockedTargetPos.z - player.group.position.z;
+          player.group.rotation.y = Math.atan2(-dx, -dz);
+        } else if (moveMag > 0.05) {
+          player.group.rotation.y = Math.atan2(-moveDirX, -moveDirZ);
+        }
+        player.startAttack(PLAYER_ATTACKS.heavy, 0);
+        return;
+      }
+    }
 
     if (moveMag > 0.05) {
       const isSprinting = !player.isDrinking && inputs.sprint && player.stamina > 5;
@@ -347,8 +351,10 @@ export class PlayerLocomotion {
       player.group.position.x += player.velocity.x * delta;
       player.group.position.z += player.velocity.z * delta;
 
-      // Facing Direction
-      if (lockedTargetPos) {
+      // Facing Direction:
+      // While locked on, holding Sprint temporarily breaks target-facing lock for free 360° sprinting.
+      // Releasing Sprint smoothly re-aligns back toward the locked target.
+      if (lockedTargetPos && !isSprinting) {
         const dx = lockedTargetPos.x - player.group.position.x;
         const dz = lockedTargetPos.z - player.group.position.z;
         const targetAngle = Math.atan2(-dx, -dz);
