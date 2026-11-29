@@ -394,12 +394,12 @@ export class KinematicCombatController {
   /**
    * Computes smooth cumulative slide displacement across the ground during attack_slide.
    */
-  private evalSlideDisplacement(
+  public evalSlideDisplacement(
     animTimeSec: number,
-    cfg: KinematicActionConfig,
+    cfg?: KinematicActionConfig,
     targetDistance = 4.8,
   ): number {
-    const fps = cfg.fps || 60;
+    const fps = cfg?.fps || 60;
     const startT = 4 / fps;
     const endT = 44 / fps;
     const dur = Math.max(1e-4, endT - startT);

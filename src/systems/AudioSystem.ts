@@ -60,20 +60,20 @@ export class AudioSystem {
     };
 
     const removeListeners = () => {
-      window.removeEventListener('pointerdown', onUserInteraction);
-      window.removeEventListener('keydown', onUserInteraction);
-      window.removeEventListener('touchstart', onUserInteraction);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerdown', onUserInteraction);
+        window.removeEventListener('keydown', onUserInteraction);
+        window.removeEventListener('touchstart', onUserInteraction);
+      }
       this.userInteractionCleanup = null;
     };
 
     this.userInteractionCleanup = removeListeners;
 
-    window.addEventListener('pointerdown', onUserInteraction);
-    window.addEventListener('keydown', onUserInteraction);
-    window.addEventListener('touchstart', onUserInteraction, { passive: true });
-
-    // Pre-fetch SFX immediately if AudioContext can be initialized
     if (typeof window !== 'undefined') {
+      window.addEventListener('pointerdown', onUserInteraction);
+      window.addEventListener('keydown', onUserInteraction);
+      window.addEventListener('touchstart', onUserInteraction, { passive: true });
       void this.loadAllSounds();
     }
   }
