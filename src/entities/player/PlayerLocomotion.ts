@@ -267,20 +267,26 @@ export class PlayerLocomotion {
     cameraYaw: number,
     lockedTargetPos: THREE.Vector3 | null,
   ): void {
-    // Check Dodge input first (high priority) - allows dodge-canceling drinking
+    // Check Dodge input first (high priority) - allows dodge-canceling drinking and locomotion inertia
     if (inputs.dodge && player.stamina > 0) {
+      player.isPivot180 = false;
+      player.isRunStopping = false;
       player.startDodge(inputs, cameraYaw);
       return;
     }
 
     // Check Jump input - disabled while drinking
     if (!player.isDrinking && inputs.jump && player.isGrounded && player.stamina >= 15) {
+      player.isPivot180 = false;
+      player.isRunStopping = false;
       player.startJump();
       return;
     }
 
     // Check Drink / Heal input
     if (inputs.heal && player.isGrounded && !player.isDrinking && player.healCharges > 0) {
+      player.isPivot180 = false;
+      player.isRunStopping = false;
       player.startDrink();
     }
 
@@ -299,6 +305,8 @@ export class PlayerLocomotion {
     // Check Attack input - disabled while drinking
     if (!player.isDrinking) {
       if (inputs.lightAttack && player.stamina >= PLAYER_ATTACKS.light1.staminaCost) {
+        player.isPivot180 = false;
+        player.isRunStopping = false;
         if (lockedTargetPos) {
           const dx = lockedTargetPos.x - player.group.position.x;
           const dz = lockedTargetPos.z - player.group.position.z;
@@ -310,6 +318,8 @@ export class PlayerLocomotion {
         return;
       }
       if (inputs.heavyAttack && player.stamina >= PLAYER_ATTACKS.heavy.staminaCost) {
+        player.isPivot180 = false;
+        player.isRunStopping = false;
         if (lockedTargetPos) {
           const dx = lockedTargetPos.x - player.group.position.x;
           const dz = lockedTargetPos.z - player.group.position.z;
@@ -318,6 +328,51 @@ export class PlayerLocomotion {
           player.group.rotation.y = Math.atan2(-moveDirX, -moveDirZ);
         }
         player.startAttack(PLAYER_ATTACKS.heavy, 0);
+        return;
+      }
+    }
+
+    // 1. Active 180° Pivot Inertia State
+    if (player.isPivot180) {
+      player.pivot180Timer -= delta;
+      player.velocity.x *= Math.max(0, 1.0 - delta * 6.5);
+      player.velocity.z *= Math.max(0, 1.0 - delta * 6.5);
+      player.group.position.x += player.velocity.x * delta;
+      player.group.position.z += player.velocity.z * delta;
+
+      let diff = player.pivotTargetYaw - player.group.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      player.group.rotation.y += diff * Math.min(1.0, delta * 18.0);
+
+      if (player.pivot180Timer <= 0) {
+        player.isPivot180 = false;
+        if (moveMag <= 0.05) {
+          player.state = 'idle';
+          player.playAction('idle', 0.15, THREE.LoopRepeat, false, 1.0);
+        }
+      }
+      return;
+    }
+
+    // 2. Active Run-Stop Deceleration State
+    if (player.isRunStopping) {
+      if (moveMag > 0.05) {
+        // Player re-entered movement: cancel run-stop slide instantly
+        player.isRunStopping = false;
+      } else {
+        player.runStopTimer -= delta;
+        player.velocity.x *= Math.max(0, 1.0 - delta * 7.5);
+        player.velocity.z *= Math.max(0, 1.0 - delta * 7.5);
+        player.group.position.x += player.velocity.x * delta;
+        player.group.position.z += player.velocity.z * delta;
+
+        if (player.runStopTimer <= 0) {
+          player.isRunStopping = false;
+          player.velocity.set(0, 0, 0);
+          player.state = 'idle';
+          player.playAction('idle', 0.18, THREE.LoopRepeat, false, 1.0);
+        }
         return;
       }
     }
@@ -340,6 +395,21 @@ export class PlayerLocomotion {
 
       const normDirX = moveDirX / moveMag;
       const normDirZ = moveDirZ / moveMag;
+
+      // 3. Trigger 180° Pivot Inertia on abrupt directional reversal while running
+      const curSpeed = Math.hypot(player.velocity.x, player.velocity.z);
+      if (curSpeed > 4.2 || player.wasSprinting) {
+        const dotDir = (player.velocity.x * normDirX + player.velocity.z * normDirZ) / (curSpeed || 1);
+        if (dotDir < -0.65) {
+          player.isPivot180 = true;
+          player.pivot180Timer = 0.28;
+          player.pivotTargetYaw = Math.atan2(-normDirX, -normDirZ);
+          player.wasSprinting = false;
+          player.playAction('turn_180', 0.08, THREE.LoopOnce, true, 1.0);
+          return;
+        }
+      }
+
       const targetVelX = normDirX * speed;
       const targetVelZ = normDirZ * speed;
 
@@ -371,6 +441,7 @@ export class PlayerLocomotion {
       }
 
       player.state = 'moving';
+      player.wasSprinting = isSprinting;
       const currentAnim = player.isUpperBodyOverride ? player.currentLowerActionName : player.currentActionName;
       if (isSprinting) {
         if (currentAnim !== 'run') {
@@ -405,6 +476,17 @@ export class PlayerLocomotion {
         }
       }
     } else {
+      // 4. Trigger Run-Stop Deceleration when releasing sprint input
+      const curSpeed = Math.hypot(player.velocity.x, player.velocity.z);
+      if (player.wasSprinting && !player.isDrinking && player.isGrounded && curSpeed > 2.2) {
+        player.isRunStopping = true;
+        player.runStopTimer = 0.35;
+        player.wasSprinting = false;
+        player.playAction('run_to_stop', 0.10, THREE.LoopOnce, true, 1.0);
+        return;
+      }
+
+      player.wasSprinting = false;
       player.velocity.set(0, 0, 0);
       player.state = 'idle';
 

@@ -82,6 +82,14 @@ export class PlayerCharacter {
   public flaskMesh: THREE.Group | null = null;
   public leftHandBone: THREE.Object3D | null = null;
 
+  // Locomotion Inertia (180 Turn Pivot & Run-Stop Deceleration)
+  public isPivot180 = false;
+  public pivot180Timer = 0;
+  public pivotTargetYaw = 0;
+  public isRunStopping = false;
+  public runStopTimer = 0;
+  public wasSprinting = false;
+
   // Dual-Layer Animator Delegation & Compatibility Accessors
   public readonly animator = new PlayerDualLayerAnimator();
 
