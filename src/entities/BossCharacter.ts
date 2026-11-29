@@ -34,6 +34,10 @@ export class BossCharacter {
   public readonly group = new THREE.Group();
   public readonly radius = 1.1;
 
+  public get position(): THREE.Vector3 {
+    return this.group.position;
+  }
+
   // Stats
   public readonly name = 'MALAKHOR, THE ASHEN KNIGHT';
   public maxHp = 800;
@@ -106,6 +110,9 @@ export class BossCharacter {
   public telegraphGlow = 0;
   public onGroundSlamImpact?: (pos: THREE.Vector3) => void;
   public hasTriggeredGroundSlam = false;
+  public onRoarShockwave?: (pos: THREE.Vector3) => void;
+  public onRoarKnockback?: (dir: THREE.Vector3, force: number, dist: number) => void;
+  public hasTriggeredRoarShockwave = false;
 
   // Weapon & Material
   public readonly weapon = new BossWeapon();
@@ -1584,6 +1591,7 @@ export class BossCharacter {
     this.hasHitCurrentSwing = false;
     this.hasSpawnedSlashArc = false;
     this.hasTriggeredGroundSlam = false;
+    this.hasTriggeredRoarShockwave = false;
     this.isAttackActiveFrames = false;
     this.ai.clearGoalStack();
     this.ai.attackCooldown = 0;
@@ -1602,7 +1610,7 @@ export class BossCharacter {
       this.group.rotation.y = Math.atan2(-dx, -dz);
     }
 
-    this.playAction('special', 0.25, THREE.LoopOnce, true, 1.0);
+    this.playAction('taunt_battlecry', 0.25, THREE.LoopOnce, true, 1.0);
   }
 
   public getLeftHandGripDistance(): number {
@@ -1711,6 +1719,7 @@ export class BossCharacter {
     this.hasHitCurrentSwing = false;
     this.hasSpawnedSlashArc = false;
     this.hasTriggeredGroundSlam = false;
+    this.hasTriggeredRoarShockwave = false;
     this.telegraphGlow = 0;
     this.isAttackActiveFrames = false;
     if (this.isBossTrailActive) {

@@ -123,6 +123,8 @@ export class Game {
     this.player.setVfxAndAudio(this.vfx, this.audio);
     this.boss.setVfxAndAudio(this.vfx, this.audio);
     this.boss.onGroundSlamImpact = (pos) => this.handleBossGroundSlam(pos);
+    this.boss.onRoarShockwave = (pos) => this.handleBossRoarShockwave(pos);
+    this.boss.onRoarKnockback = (dir, force, dist) => this.handleBossRoarKnockback(dir, force, dist);
 
     this.hud = new Hud({
       playerModels: AVAILABLE_PLAYER_MODELS,
@@ -361,6 +363,21 @@ export class Game {
     );
   }
 
+  private handleBossRoarShockwave(pos: THREE.Vector3): void {
+    this.profiler.markCombatEvent('BOSS_ROAR_SHOCKWAVE', { x: pos.x, z: pos.z });
+    if (this.settingsManager.data.vfx.cameraShake) {
+      this.cameraRig.addShake(0.85);
+    }
+  }
+
+  private handleBossRoarKnockback(dir: THREE.Vector3, force: number, dist: number): void {
+    if (this.player.isInvulnerable || (this.player.state as string) === 'dead') return;
+    this.player.applyKnockback(dir, force, dist < 5.0 ? 0.45 : 0.28);
+    if (dist < 5.0) {
+      this.vfx.spawnFootDustKickup(this.player.position, 10);
+    }
+  }
+
   public async setPlayerModel(modelId: string): Promise<void> {
     await this.player.loadModel(modelId);
     this.player.setVfxAndAudio(this.vfx, this.audio);
@@ -374,6 +391,8 @@ export class Game {
     await this.boss.loadModel(modelId);
     this.boss.setVfxAndAudio(this.vfx, this.audio);
     this.boss.onGroundSlamImpact = (pos) => this.handleBossGroundSlam(pos);
+    this.boss.onRoarShockwave = (pos) => this.handleBossRoarShockwave(pos);
+    this.boss.onRoarKnockback = (dir, force, dist) => this.handleBossRoarKnockback(dir, force, dist);
     this.hud.syncModels(this.player.modelId, this.boss.modelId);
     this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
     this.render();

@@ -185,6 +185,12 @@ export class PlayerCombat {
 
   public static updateStagger(player: PlayerCharacter, delta: number): void {
     player.staggerTimer -= delta;
+    if (player.velocity.lengthSq() > 0.001) {
+      player.group.position.x += player.velocity.x * delta;
+      player.group.position.z += player.velocity.z * delta;
+      player.velocity.x *= Math.max(0, 1.0 - delta * 8.0);
+      player.velocity.z *= Math.max(0, 1.0 - delta * 8.0);
+    }
     if (player.staggerTimer <= 0) {
       player.state = 'idle';
       player.playFullBodyAction('idle', 0.15);

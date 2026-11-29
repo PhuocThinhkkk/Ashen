@@ -1327,6 +1327,31 @@ export class BossAI {
       b.faceTarget(playerPos, this.maxTurnRate, dt);
     }
     b.telegraphGlow = Math.sin(b.stateTimer * 8.0) * 0.5 + 0.5;
+
+    // Exact-frame roar shockwave trigger at frame 15 (~0.48s at 30fps)
+    if (b.stateTimer >= 0.48 && !b.hasTriggeredRoarShockwave) {
+      b.hasTriggeredRoarShockwave = true;
+      b.vfxSystem?.spawnRoarShockwave(b.position, 12.0);
+      b.onRoarShockwave?.(b.position);
+
+      if (playerPos) {
+        const knockbackDir = new THREE.Vector3().subVectors(playerPos, b.position);
+        knockbackDir.y = 0;
+        const dist = knockbackDir.length();
+        if (dist > 0.001) {
+          knockbackDir.normalize();
+        } else {
+          knockbackDir.set(0, 0, 1);
+        }
+        const maxRoarRadius = 12.0;
+        if (dist <= maxRoarRadius) {
+          const falloff = 1.0 - Math.min(1.0, dist / maxRoarRadius);
+          const force = 14.0 * (0.35 + 0.65 * falloff);
+          b.onRoarKnockback?.(knockbackDir, force, dist);
+        }
+      }
+    }
+
     if (b.stateTimer >= 1.72) {
       (b as any).beginRecoveryBlendToIdle?.(0.36);
     }

@@ -32,6 +32,10 @@ export class PlayerCharacter {
   public readonly velocity = new THREE.Vector3();
   public readonly radius = 0.55;
 
+  public get position(): THREE.Vector3 {
+    return this.group.position;
+  }
+
   // Stats
   public maxHp = 200;
   public hp = 200;
@@ -679,6 +683,15 @@ export class PlayerCharacter {
 
   public updateStagger(delta: number): void {
     PlayerCombat.updateStagger(this, delta);
+  }
+
+  public applyKnockback(dir: THREE.Vector3, speed: number, staggerDuration = 0.45): void {
+    if (this.state === 'dead' || this.isInvulnerable) return;
+    this.velocity.x = dir.x * speed;
+    this.velocity.z = dir.z * speed;
+    this.state = 'stagger';
+    this.staggerTimer = staggerDuration;
+    this.playFullBodyAction('hit', 0.05, THREE.LoopOnce, true, 1.1);
   }
 
   public reset(spawnPos = new THREE.Vector3(0, 0, 10)): void {
