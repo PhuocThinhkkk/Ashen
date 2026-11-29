@@ -409,11 +409,18 @@ export class BossAI {
       return;
     }
     if (dist <= 3.1) {
-      // Close range (within actual blade reach): swift light slash, kick, or combo
+      // Close range (within actual blade reach): swift light slash, kick, or combo (combo weight reduced in Phase 2)
       b.stateTimer = 0;
       const roll = Math.random();
-      const opener =
-        roll < 0.34
+      const opener = b.isPhase2
+        ? roll < 0.45
+          ? BOSS_ATTACKS.light
+          : roll < 0.75
+            ? BOSS_ATTACKS.kick
+            : roll < 0.90
+              ? BOSS_ATTACKS.slide
+              : BOSS_ATTACKS.combo
+        : roll < 0.34
           ? BOSS_ATTACKS.light
           : roll < 0.56
             ? BOSS_ATTACKS.kick
@@ -489,10 +496,10 @@ export class BossAI {
           // Player dodged out of range! Clear remaining queued attacks and return directly to STRAFE_INSPECT
           this.clearGoalStack();
           b.endAttackAction?.();
-          this.attackCooldown = 1.8 + Math.random() * 1.4;
+          this.attackCooldown = b.isPhase2 ? 0.9 + Math.random() * 0.7 : 1.8 + Math.random() * 1.4;
           this.pushSubgoal({
             type: 'STRAFE_INSPECT',
-            duration: Math.min(3.2, Math.max(1.8, this.attackCooldown)),
+            duration: Math.min(b.isPhase2 ? 1.6 : 3.2, Math.max(0.9, this.attackCooldown)),
             timer: 0,
             strafeDir: Math.random() < 0.5 ? 1 : -1,
           });
@@ -538,8 +545,15 @@ export class BossAI {
           if (this.isFacingTarget(player.position, 0.42)) {
             this.goalStack.pop();
             const roll = Math.random();
-            const opener =
-              roll < 0.36
+            const opener = b.isPhase2
+              ? roll < 0.45
+                ? BOSS_ATTACKS.light
+                : roll < 0.75
+                  ? BOSS_ATTACKS.kick
+                  : roll < 0.90
+                    ? BOSS_ATTACKS.slide
+                    : BOSS_ATTACKS.combo
+              : roll < 0.36
                 ? BOSS_ATTACKS.light
                 : roll < 0.62
                   ? BOSS_ATTACKS.kick
@@ -673,7 +687,8 @@ export class BossAI {
         b.faceTarget(player.position, this.maxTurnRate, dt, true);
 
         const dist = b.distanceTo(player.position);
-        const shouldSprint = dist > BOSS_CONFIG.runThresholdDist;
+        const sprintThreshold = b.isPhase2 ? 4.0 : BOSS_CONFIG.runThresholdDist;
+        const shouldSprint = dist > sprintThreshold;
         const speed = shouldSprint
           ? b.isPhase2
             ? BOSS_CONFIG.runSpeedPhase2
@@ -910,10 +925,12 @@ export class BossAI {
 
       // Check if stack is now empty (combo finished)
       if (this.goalStack.length === 0) {
-        this.attackCooldown = 1.8 + Math.random() * 1.4; // 1.8s–3.2s breathing room
+        this.attackCooldown = b.isPhase2
+          ? 0.9 + Math.random() * 0.7 // 0.9s–1.6s relentless aggression in Phase 2
+          : 1.8 + Math.random() * 1.4; // 1.8s–3.2s breathing room in Phase 1
         this.pushSubgoal({
           type: 'STRAFE_INSPECT',
-          duration: Math.min(3.2, Math.max(1.8, this.attackCooldown)),
+          duration: Math.min(b.isPhase2 ? 1.6 : 3.2, Math.max(0.9, this.attackCooldown)),
           timer: 0,
           strafeDir: Math.random() < 0.5 ? 1 : -1,
         });
@@ -1361,12 +1378,12 @@ export class BossAI {
       b.stateTimer = 0;
       b.telegraphGlow = 0;
       this.clearGoalStack();
-      this.attackCooldown = 1.5;
+      this.attackCooldown = 0.9;
       this.pushSubgoal({
-        type: 'STRAFE_INSPECT',
-        duration: 2.0,
+        type: 'APPROACH',
+        duration: 2.5,
         timer: 0,
-        strafeDir: 1,
+        preferredDistance: BOSS_CONFIG.approachPreferredDist,
       });
       (b as any).returnToLocomotion ? (b as any).returnToLocomotion(0.34) : b.playAction('idle', 0.34);
     }
