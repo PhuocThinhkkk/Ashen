@@ -334,8 +334,16 @@ export class PlayerLocomotion {
         player.staminaRegenDelay = 0.8;
       }
 
-      player.velocity.x = (moveDirX / moveMag) * speed;
-      player.velocity.z = (moveDirZ / moveMag) * speed;
+      const normDirX = moveDirX / moveMag;
+      const normDirZ = moveDirZ / moveMag;
+      const targetVelX = normDirX * speed;
+      const targetVelZ = normDirZ * speed;
+
+      // Snappy ~0.1s startup acceleration ramp (tau ~ 0.033s -> >95% full speed in 0.10s)
+      const accelAlpha = Math.min(1.0, delta * 30.0);
+      player.velocity.x += (targetVelX - player.velocity.x) * accelAlpha;
+      player.velocity.z += (targetVelZ - player.velocity.z) * accelAlpha;
+
       player.group.position.x += player.velocity.x * delta;
       player.group.position.z += player.velocity.z * delta;
 
@@ -364,8 +372,28 @@ export class PlayerLocomotion {
         }
       } else {
         const animSpeed = moveMag < 0.65 ? Math.max(0.7, moveMag / 0.65) : 1.0;
-        if (currentAnim !== 'walk') {
-          player.playAction('walk', 0.15, THREE.LoopRepeat, false, animSpeed);
+        let targetAnim = 'walk';
+
+        if (lockedTargetPos) {
+          // Compute character-relative movement direction for 4-way strafing
+          const charYaw = player.group.rotation.y;
+          const charFwdX = -Math.sin(charYaw);
+          const charFwdZ = -Math.cos(charYaw);
+          const charRightX = Math.cos(charYaw);
+          const charRightZ = -Math.sin(charYaw);
+
+          const dotFwd = normDirX * charFwdX + normDirZ * charFwdZ;
+          const dotRight = normDirX * charRightX + normDirZ * charRightZ;
+
+          if (Math.abs(dotFwd) >= Math.abs(dotRight)) {
+            targetAnim = dotFwd >= 0 ? 'walk' : 'walk_backward';
+          } else {
+            targetAnim = dotRight >= 0 ? 'strafe_right' : 'strafe_left';
+          }
+        }
+
+        if (currentAnim !== targetAnim) {
+          player.playAction(targetAnim, 0.15, THREE.LoopRepeat, false, animSpeed);
         } else if (player.lowerBodyAction) {
           player.lowerBodyAction.setEffectiveTimeScale(animSpeed);
         }
