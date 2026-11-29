@@ -659,6 +659,40 @@ export const KINEMATIC_ACTIONS: Record<string, KinematicActionConfig> = {
       footstepFrames: [{ frame: 22, bone: 'mixamorig:RightFoot', heavy: true }],
     },
   },
+
+  attack_slide: {
+    id: 'attack_slide',
+    fileName: 'Great Sword Slide Attack.fbx',
+    actionName: 'Armature|mixamo.com|Layer0',
+    totalFrames: 65,
+    fps: 60,
+    duration: 65 / 60,
+    rootMotion: { type: 'Root Motion', deltaY: 4.8, deltaX: 0 },
+    phases: [
+      { type: 'Windup', startFrame: 1, endFrame: 24 },
+      { type: 'Impact', startFrame: 25, endFrame: 40 },
+      { type: 'Recovery', startFrame: 41, endFrame: 65 },
+    ],
+    hitbox: {
+      boneName: 'mixamorig:RightHand',
+      activeStartFrame: 25,
+      activeEndFrame: 40,
+      peakVelocityFrame: 32,
+      peakVelocityMs: 14.2,
+      peakVelocityBone: 'mixamorig:RightHand',
+    },
+    crossfadeDurationOut: 0.20,
+    vfx: {
+      weaponTrailFrames: { startFrame: 23, endFrame: 42, bone: 'mixamorig:RightHand' },
+      landingDustFrames: [{ frame: 5, bones: ['mixamorig:RightFoot'] }, { frame: 45, bones: ['mixamorig:LeftFoot'] }],
+    },
+    audio: {
+      peakSwooshFrame: 26,
+      peakSwooshFreq: 340,
+      peakSwooshDuration: 0.24,
+      footstepFrames: [{ frame: 50, bone: 'mixamorig:LeftFoot', heavy: true }],
+    },
+  },
 };
 
 // Compatibility aliases

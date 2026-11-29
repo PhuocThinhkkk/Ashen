@@ -96,7 +96,7 @@ export const BOSS_CONFIG = {
   } as Record<BossDodgeDirection, number>,
 };
 
-export const FULL_BODY_EXEMPT_CLIPS = new Set(['attack_jump', 'attack_360']);
+export const FULL_BODY_EXEMPT_CLIPS = new Set(['attack_jump', 'attack_360', 'attack_slide', 'taunt_battlecry']);
 
 export type BossSubgoalType =
   | 'STRAFE_INSPECT'
@@ -689,6 +689,23 @@ export class BossAI {
         // Blend smoothly between forward walk (1.0) and sprint run (2.0) when far away
         b.updateLocomotionWeights(dt, 0, shouldSprint ? 2.0 : 1.0);
 
+        // Gap-Closing Running Combos:
+        // When closing in while sprinting and facing the player, smoothly commit into running combo:
+        if ((shouldSprint || b.isPhase2) && activeSubgoal.timer >= 0.28 && this.isFacingTarget(player.position, 0.48)) {
+          // 1. Run -> Slide Attack Combo at mid/close-mid range (~3.8m to 6.2m)
+          if (dist <= 6.2 && dist >= 3.8) {
+            this.goalStack.pop();
+            this.startAttack(BOSS_ATTACKS.slide);
+            return;
+          }
+          // 2. Run -> Jump Attack Combo at mid/long range (~5.5m to 8.2m)
+          if (dist <= 8.2 && dist >= 5.5 && Math.random() < 0.35) {
+            this.goalStack.pop();
+            this.startAttack(BOSS_ATTACKS.jump);
+            return;
+          }
+        }
+
         // Occasional surprise hop during mid-range approach to flank or close fast
         if (
           dist >= 4.2 &&
@@ -725,6 +742,8 @@ export class BossAI {
             } else if (dist > 3.6) {
               if (this.canTriggerRepositionJump() && Math.random() < 0.35) {
                 this.triggerRepositionJump(player.position, arena, arenaRadius, 'engage');
+              } else if (Math.random() < 0.55) {
+                this.startAttack(BOSS_ATTACKS.slide);
               } else {
                 this.startAttack(BOSS_ATTACKS.jump);
               }
@@ -732,9 +751,11 @@ export class BossAI {
               const roll = Math.random();
               if (b.isPhase2 && roll < 0.25) {
                 this.startAttack(BOSS_ATTACKS.spin360);
-              } else if (roll < 0.52) {
+              } else if (roll < 0.48) {
                 this.queueCombo(BOSS_ATTACKS.light, BOSS_ATTACKS.downward);
-              } else if (roll < 0.80) {
+              } else if (roll < 0.70) {
+                this.startAttack(BOSS_ATTACKS.slide);
+              } else if (roll < 0.85) {
                 this.queueCombo(BOSS_ATTACKS.combo, BOSS_ATTACKS.downward);
               } else {
                 this.startAttack(BOSS_ATTACKS.downward);

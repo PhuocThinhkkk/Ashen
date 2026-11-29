@@ -177,6 +177,20 @@ export const BOSS_ATTACKS: Record<string, AttackDefinition> = {
     isHeavy: false,
     animationClip: 'kick',
   },
+  slide: {
+    name: 'Ashen Slide Cleave',
+    startup: 0.42,
+    active: 0.25,
+    recovery: 0.41,
+    damage: 38,
+    poiseDamage: 40,
+    staminaCost: 0,
+    range: 5.5,
+    arcAngle: Math.PI * 0.70,
+    forwardImpulse: 4.8,
+    isHeavy: false,
+    animationClip: 'attack_slide',
+  },
 };
 
 // Legacy compatibility aliases for existing tests and references

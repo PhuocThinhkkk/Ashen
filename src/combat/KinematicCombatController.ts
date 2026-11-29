@@ -318,6 +318,20 @@ export class KinematicCombatController {
         if (deltaDist > 0) {
           this.pendingRootMotionDelta.addScaledVector(forward, deltaDist);
         }
+      } else if (cfg.rootMotion.type === 'Root Motion' && cfg.id === 'attack_slide') {
+        const forward = new THREE.Vector3(
+          -Math.sin(characterFacingRotationY),
+          0,
+          -Math.cos(characterFacingRotationY),
+        ).normalize();
+
+        const deltaDist =
+          this.evalSlideDisplacement(time, cfg, 4.8) -
+          this.evalSlideDisplacement(prevAnimTime, cfg, 4.8);
+        if (deltaDist > 0) {
+          this.pendingRootMotionDelta.addScaledVector(forward, deltaDist);
+        }
+        this.currentDodgeHeight = 0;
       } else if (cfg.rootMotion.type === 'Root Motion' && cfg.id.startsWith('dodge_')) {
         const deltaDist =
           this.evalDodgeDisplacement(time, cfg, this.dodgeTargetDistance) -
@@ -375,6 +389,23 @@ export class KinematicCombatController {
     const dAir = airDur * vAir * 0.5 * (1 - Math.cos(Math.PI * uAir));
 
     return (dRun + dAir) * scale;
+  }
+
+  /**
+   * Computes smooth cumulative slide displacement across the ground during attack_slide.
+   */
+  private evalSlideDisplacement(
+    animTimeSec: number,
+    cfg: KinematicActionConfig,
+    targetDistance = 4.8,
+  ): number {
+    const fps = cfg.fps || 60;
+    const startT = 4 / fps;
+    const endT = 44 / fps;
+    const dur = Math.max(1e-4, endT - startT);
+    const u = THREE.MathUtils.clamp((animTimeSec - startT) / dur, 0, 1);
+    const progress = Math.sin(u * (Math.PI / 2));
+    return progress * targetDistance;
   }
 
   /**
