@@ -377,30 +377,22 @@ export class AudioSystem {
    * @returns Void; schedules and plays low-frequency sawtooth oscillators directly to sfx destination.
    */
   public phase2Roar(): void {
+    this.playBossRoar();
+  }
+
+  public playBossRoar(): void {
     if (!this.context || this.context.state !== 'running') return;
-    const now = this.context.currentTime;
+    SfxGenerators.playBossRoar(this.context, this.sfxDestination);
+  }
 
-    [55, 75, 110].forEach((freq) => {
-      const osc = this.context!.createOscillator();
-      const gain = this.context!.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now);
-      osc.frequency.linearRampToValueAtTime(freq * 1.8, now + 0.6);
-      osc.frequency.exponentialRampToValueAtTime(35, now + 1.8);
+  public playShockwaveBlast(): void {
+    if (!this.context || this.context.state !== 'running') return;
+    SfxGenerators.playShockwaveBlast(this.context, this.sfxDestination);
+  }
 
-      const filter = this.context!.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(700, now);
-      filter.frequency.exponentialRampToValueAtTime(100, now + 1.8);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.35, now + 0.4);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.9);
-
-      osc.connect(filter).connect(gain).connect(this.sfxDestination);
-      osc.start(now);
-      osc.stop(now + 2.0);
-    });
+  public playLightningIgnition(): void {
+    if (!this.context || this.context.state !== 'running') return;
+    SfxGenerators.playLightningIgnition(this.context, this.sfxDestination);
   }
 
   public staminaDepleted(): void {

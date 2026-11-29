@@ -365,6 +365,10 @@ export class Game {
 
   private handleBossRoarShockwave(pos: THREE.Vector3): void {
     this.profiler.markCombatEvent('BOSS_ROAR_SHOCKWAVE', { x: pos.x, z: pos.z });
+    this.audio.playBossRoar();
+    this.audio.playShockwaveBlast();
+    this.audio.playLightningIgnition();
+    this.audio.transitionToBossPhase2();
     if (this.settingsManager.data.vfx.cameraShake) {
       this.cameraRig.addShake(0.85);
     }
