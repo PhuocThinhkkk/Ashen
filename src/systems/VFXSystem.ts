@@ -24,6 +24,7 @@ import { BloodBurstVFX } from '../vfx/BloodBurstVFX';
 import { GroundSlamVFX } from '../vfx/GroundSlamVFX';
 import { SparkBurstVFX } from '../vfx/SparkBurstVFX';
 import { EstusHealVFX } from '../vfx/EstusHealVFX';
+import { RoarShockwaveVFX } from '../vfx/RoarShockwaveVFX';
 import { VFXTextureFactory } from '../vfx/VFXTextureFactory';
 import { SettingsManager } from './SettingsManager';
 import type { ActiveVFXCounts } from './PerformanceProfiler';
@@ -37,6 +38,7 @@ export class VFXSystem {
   public readonly groundSlamVFX: GroundSlamVFX;
   public readonly sparkVFX: SparkBurstVFX;
   public readonly estusHealVFX: EstusHealVFX;
+  public readonly roarShockwaveVFX: RoarShockwaveVFX;
 
   // Slash Arc Ribbon Pool (static legacy arcs for remote/test hooks)
   private slashArcPool: SlashArcInstance[] = [];
@@ -70,6 +72,7 @@ export class VFXSystem {
     this.groundSlamVFX = new GroundSlamVFX(this.scene, this.batchRenderer);
     this.sparkVFX = new SparkBurstVFX(this.batchRenderer, this.scene);
     this.estusHealVFX = new EstusHealVFX(this.batchRenderer, this.scene);
+    this.roarShockwaveVFX = new RoarShockwaveVFX(this.scene, this.batchRenderer);
 
     // 3. Initialize Elden Ring Sword Slash Arc Ribbon Pool + Dynamic Blade Trails
     this.slashGeometry = createSlashArcGeometry(0.7, 2.6, Math.PI * 0.8, 44, 4);
@@ -417,6 +420,14 @@ export class VFXSystem {
   }
 
   /**
+   * Spawns an expanding radial wind/shockwave burst at the given position (Godfrey-style roar).
+   */
+  public spawnRoarShockwave(position: THREE.Vector3, radius = 12.0): void {
+    if (!SettingsManager.getInstance().data.vfx.groundDecals) return;
+    this.roarShockwaveVFX.spawn(position, radius);
+  }
+
+  /**
    * Spawns high-energy hit spark burst at the impact contact point using three.quarks.
    */
   public spawnHitSparks(origin: THREE.Vector3, direction: THREE.Vector3, isHeavy = false): void {
@@ -482,6 +493,7 @@ export class VFXSystem {
 
     this.bloodVFX.dispose();
     this.groundSlamVFX.dispose();
+    this.roarShockwaveVFX.dispose();
 
     VFXTextureFactory.getInstance().dispose();
     this.scene.remove(this.batchRenderer);

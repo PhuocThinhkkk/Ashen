@@ -55,6 +55,24 @@ export class VFXTextureFactory {
     );
   }
 
+  public getShockwaveRingBroadTexture(): THREE.Texture {
+    return this.getOrCreate('shockwave_ring_broad', getAssetUrl('textures/vfx/shockwave_ring_broad.png'), () =>
+      this.createShockwaveCanvasTexture(),
+    );
+  }
+
+  public getFlameBurstTexture(): THREE.Texture {
+    return this.getOrCreate('flame_burst', getAssetUrl('textures/vfx/flame_burst.png'), () =>
+      this.createSparkCanvasTexture(),
+    );
+  }
+
+  public getLightningSparkTexture(): THREE.Texture {
+    return this.getOrCreate('lightning_spark', getAssetUrl('textures/vfx/lightning_spark.png'), () =>
+      this.createSparkCanvasTexture(),
+    );
+  }
+
   public getEstusGlowTexture(): THREE.Texture {
     return this.getOrCreate('estus_glow', getAssetUrl('textures/vfx/estus_glow.png'), () =>
       this.createSparkCanvasTexture(),
