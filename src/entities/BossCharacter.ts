@@ -17,6 +17,11 @@ import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
 import { BossWeapon } from './boss/BossWeapon';
 import { BossCombatResolver } from './boss/combat/BossCombatResolver';
 import {
+  BossCombatState,
+  BossDamageOutcome,
+  type BossState,
+} from './boss/combat/BossCombatState';
+import {
   BossCombatSignalBus,
   type BossGroundSlamPrimitiveSignal,
   type BossRoarKnockbackPrimitiveSignal,
@@ -40,16 +45,7 @@ const _fallbackPlayerSnapshot: PlayerCombatSnapshot = {
   isStaggered: false,
 };
 
-export type BossState =
-  | 'idle'
-  | 'approach'
-  | 'reposition'
-  | 'windup'
-  | 'active'
-  | 'recovery'
-  | 'stagger'
-  | 'phaseTransition'
-  | 'dead';
+export type { BossState } from './boss/combat/BossCombatState';
 
 export type BossDodgeDirection = 'front' | 'back' | 'left' | 'right';
 
@@ -61,20 +57,57 @@ export class BossCharacter {
     return this.group.position;
   }
 
-  // Stats
+  // Stats & Lifecycle State Owner
   public readonly name = 'MALAKHOR, THE ASHEN KNIGHT';
-  public maxHp = 800;
-  public hp = 800;
-  public maxPoise = 100;
-  public poise = 100;
-  public isPhase2 = false;
+  public readonly combatState = new BossCombatState();
+
+  public get maxHp(): number {
+    return this.combatState.maxHp;
+  }
+  public set maxHp(v: number) {
+    this.combatState.maxHp = v;
+  }
+  public get hp(): number {
+    return this.combatState.hp;
+  }
+  public set hp(v: number) {
+    this.combatState.hp = v;
+  }
+  public get maxPoise(): number {
+    return this.combatState.maxPoise;
+  }
+  public set maxPoise(v: number) {
+    this.combatState.maxPoise = v;
+  }
+  public get poise(): number {
+    return this.combatState.poise;
+  }
+  public set poise(v: number) {
+    this.combatState.poise = v;
+  }
+  public get isPhase2(): boolean {
+    return this.combatState.isPhase2;
+  }
+  public set isPhase2(v: boolean) {
+    this.combatState.isPhase2 = v;
+  }
 
   // AI & Frame State
   public readonly ai: BossAI = new BossAI(this);
-  public state: BossState = 'idle';
+  public get state(): BossState {
+    return this.combatState.state;
+  }
+  public set state(v: BossState) {
+    this.combatState.setState(v);
+  }
   public currentAttack: AttackDefinition | null = null;
   public attackTimer = 0;
-  public stateTimer = 0;
+  public get stateTimer(): number {
+    return this.combatState.stateTimer;
+  }
+  public set stateTimer(v: number) {
+    this.combatState.stateTimer = v;
+  }
   public hasHitCurrentSwing = false;
   public hasSpawnedSlashArc = false;
   public isAttackActiveFrames = false;
@@ -130,7 +163,12 @@ export class BossCharacter {
   public targetTurnRightWeight = 0;
 
   // Telegraph warning & combat signal bus
-  public telegraphGlow = 0;
+  public get telegraphGlow(): number {
+    return this.combatState.telegraphGlow;
+  }
+  public set telegraphGlow(v: number) {
+    this.combatState.telegraphGlow = v;
+  }
   public readonly signals = new BossCombatSignalBus();
   public hasTriggeredGroundSlam = false;
   public hasTriggeredRoarShockwave = false;
@@ -1496,17 +1534,10 @@ export class BossCharacter {
       playerSnapshot = player;
     }
 
-    // Poise passive regeneration
-    if (this.poise < this.maxPoise && this.state !== 'stagger') {
-      this.poise = Math.min(this.maxPoise, this.poise + delta * 12.0);
-    }
+    // Poise passive regeneration & Phase 2 threshold check
+    this.combatState.regeneratePoise(delta, 12.0);
 
-    // Phase 2 check (under 50% HP)
-    if (
-      !this.isPhase2 &&
-      this.hp <= this.maxHp * BOSS_ATTACK_CONFIG.phase2.hpThresholdRatio &&
-      this.state !== 'phaseTransition'
-    ) {
+    if (this.combatState.shouldTriggerPhase2(BOSS_ATTACK_CONFIG.phase2.hpThresholdRatio)) {
       this.triggerPhase2(playerSnapshot.position);
       return;
     }
@@ -1628,13 +1659,11 @@ export class BossCharacter {
   }
 
   public takeDamage(damage: number, poiseDamage: number): boolean {
-    if (this.state === 'dead') return false;
+    const outcome = this.combatState.applyDamage(damage, poiseDamage);
+    if (outcome === BossDamageOutcome.Ignored) return false;
 
-    const { newHp, isDead } = BossCombatResolver.calculateDamage(this.hp, damage);
-    this.hp = newHp;
-
-    if (isDead) {
-      this.state = 'dead';
+    const pos = this.group.position;
+    if (outcome === BossDamageOutcome.Killed) {
       this.currentAttack = null;
       this.isAttackActiveFrames = false;
       if (this.currentAttackAction) {
@@ -1642,23 +1671,14 @@ export class BossCharacter {
         this.currentAttackAction = null;
       }
       this.playAction('die', 0.15, THREE.LoopOnce, true, 1.0);
+      this.signals.emitDied(pos.x, pos.y, pos.z);
       return true;
     }
 
-    const { newPoise, triggerStagger } = BossCombatResolver.calculatePoise(
-      this.poise,
-      this.maxPoise,
-      poiseDamage,
-      this.state,
-    );
-    this.poise = newPoise;
-
-    if (triggerStagger) {
+    if (outcome === BossDamageOutcome.Staggered) {
       this.isRepositionActive = false;
       this.repositionCrossfadeWeight = 0;
-      this.group.position.y = 0;
-      this.state = 'stagger';
-      this.stateTimer = 0;
+      pos.y = 0;
       this.currentAttack = null;
       this.isAttackActiveFrames = false;
       if (this.currentAttackAction) {
@@ -1666,17 +1686,16 @@ export class BossCharacter {
         this.currentAttackAction = null;
       }
       this.playAction('hit', 0.12, THREE.LoopOnce, true, 0.8);
+      this.signals.emitStaggered(pos.x, pos.y, pos.z);
     }
 
-    this.signals.emitDamageApplied(damage, this.group.position.x, this.group.position.y, this.group.position.z);
+    this.signals.emitDamageApplied(damage, pos.x, pos.y, pos.z);
     this.ai.onDamaged?.(damage, poiseDamage);
     return true;
   }
 
   public triggerPhase2(playerPos?: THREE.Vector3): void {
-    this.isPhase2 = true;
-    this.state = 'phaseTransition';
-    this.stateTimer = 0;
+    this.combatState.beginPhase2();
     this.currentAttack = null;
     this.attackTimer = 0;
     this.hasHitCurrentSwing = false;
@@ -1708,6 +1727,11 @@ export class BossCharacter {
       THREE.LoopOnce,
       true,
       BOSS_ATTACK_CONFIG.phase2Roar.playbackSpeed,
+    );
+    this.signals.emitPhase2Triggered(
+      this.group.position.x,
+      this.group.position.y,
+      this.group.position.z,
     );
   }
 
@@ -1807,18 +1831,13 @@ export class BossCharacter {
   }
 
   public reset(spawnPos = new THREE.Vector3(0, 0, -10)): void {
-    this.hp = this.maxHp;
-    this.poise = this.maxPoise;
-    this.isPhase2 = false;
-    this.state = 'idle';
-    this.stateTimer = 0;
+    this.combatState.reset();
     this.currentAttack = null;
     this.attackTimer = 0;
     this.hasHitCurrentSwing = false;
     this.hasSpawnedSlashArc = false;
     this.hasTriggeredGroundSlam = false;
     this.hasTriggeredRoarShockwave = false;
-    this.telegraphGlow = 0;
     this.isAttackActiveFrames = false;
     this.weapon.disablePhase2LightningFlame();
     if (this.isBossTrailActive) {

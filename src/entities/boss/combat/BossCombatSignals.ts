@@ -9,19 +9,23 @@ export type BossRoarKnockbackPrimitiveSignal = (
   distance: number,
 ) => void;
 export type BossAttackDamagePrimitiveSignal = (damage: number, x: number, y: number, z: number) => void;
+export type BossPositionPrimitiveSignal = (x: number, y: number, z: number) => void;
 
 const _legacyPos = new THREE.Vector3();
 const _legacyDir = new THREE.Vector3();
 
 /**
- * Decouples boss combat state logic from VFX, audio, camera shake, and HUD
- * via pre-bound typed primitive callbacks with zero per-signal Vector3 allocations.
+ * Decouples boss combat state & action logic from VFX, audio, camera shake, and HUD
+ * via pre-bound typed primitive callbacks with zero per-signal object/Vector3 allocations.
  */
 export class BossCombatSignalBus {
   public onGroundSlamPrimitives?: BossGroundSlamPrimitiveSignal;
   public onRoarShockwavePrimitives?: BossRoarShockwavePrimitiveSignal;
   public onRoarKnockbackPrimitives?: BossRoarKnockbackPrimitiveSignal;
   public onDamageAppliedPrimitives?: BossAttackDamagePrimitiveSignal;
+  public onPhase2TriggeredPrimitives?: BossPositionPrimitiveSignal;
+  public onStaggeredPrimitives?: BossPositionPrimitiveSignal;
+  public onDiedPrimitives?: BossPositionPrimitiveSignal;
 
   // Legacy Vector3 callbacks preserved for existing harnesses and unit specs
   public onGroundSlamImpact?: (pos: THREE.Vector3) => void;
@@ -54,5 +58,17 @@ export class BossCombatSignalBus {
 
   public emitDamageApplied(damage: number, x: number, y: number, z: number): void {
     this.onDamageAppliedPrimitives?.(damage, x, y, z);
+  }
+
+  public emitPhase2Triggered(x: number, y: number, z: number): void {
+    this.onPhase2TriggeredPrimitives?.(x, y, z);
+  }
+
+  public emitStaggered(x: number, y: number, z: number): void {
+    this.onStaggeredPrimitives?.(x, y, z);
+  }
+
+  public emitDied(x: number, y: number, z: number): void {
+    this.onDiedPrimitives?.(x, y, z);
   }
 }
