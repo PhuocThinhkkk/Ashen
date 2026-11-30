@@ -717,6 +717,7 @@ export class Game {
 
   private render(): void {
     this.renderer.render(this.scene, this.camera);
+    this.hud.recordRenderFrame();
     this.profiler.endFrame(this.renderer, this.vfx.getActiveCounts());
   }
 

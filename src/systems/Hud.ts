@@ -47,7 +47,8 @@ export class Hud {
   private playerChipHp = 100;
   private bossChipHp = 420;
   private fpsFrames = 0;
-  private fpsTimer = 0;
+  private fpsWindowStartMs = 0;
+  private static readonly FPS_SAMPLE_WINDOW_MS = 350;
 
   // Damage Number Object Pool
   private readonly damagePool: PooledDamageSlot[] = [];
@@ -240,26 +241,7 @@ export class Hud {
       this.victoryOverlay.classList.add('hidden');
     }
 
-    // 6. FPS Counter (smooth rolling 250ms average)
-    this.fpsFrames++;
-    this.fpsTimer += delta;
-    if (this.fpsTimer >= 0.25) {
-      const currentFps = Math.min(999, Math.round(this.fpsFrames / this.fpsTimer));
-      if (this.fpsDisplay) {
-        this.fpsDisplay.textContent = `FPS: ${currentFps}`;
-        if (currentFps >= 50) {
-          this.fpsDisplay.style.color = '#7ef29d';
-        } else if (currentFps >= 30) {
-          this.fpsDisplay.style.color = '#e5c158';
-        } else {
-          this.fpsDisplay.style.color = '#ff5555';
-        }
-      }
-      this.fpsFrames = 0;
-      this.fpsTimer = 0;
-    }
-
-    // 7. Update active damage numbers
+    // 6. Update active damage numbers
     for (let i = 0; i < this.damagePoolSize; i++) {
       const slot = this.damagePool[i];
       if (slot.active) {
@@ -322,7 +304,38 @@ export class Hud {
     }
     this.damagePoolIndex = 0;
     this.fpsFrames = 0;
-    this.fpsTimer = 0;
+    this.fpsWindowStartMs = 0;
+  }
+
+  /**
+   * [Purpose]: Measures actual rendered FPS from wall-clock elapsed time via performance.now()
+   * over a rolling 350ms window, decoupled from fixed-timestep simulation substeps.
+   * @param nowMs Current high-resolution timestamp in milliseconds.
+   */
+  public recordRenderFrame(nowMs = performance.now()): void {
+    if (this.fpsWindowStartMs === 0) {
+      this.fpsWindowStartMs = nowMs;
+      this.fpsFrames = 0;
+      return;
+    }
+
+    this.fpsFrames++;
+    const elapsedMs = nowMs - this.fpsWindowStartMs;
+    if (elapsedMs >= Hud.FPS_SAMPLE_WINDOW_MS) {
+      const currentFps = Math.min(999, Math.round((this.fpsFrames * 1000) / Math.max(1, elapsedMs)));
+      if (this.fpsDisplay) {
+        this.fpsDisplay.textContent = `FPS: ${currentFps}`;
+        if (currentFps >= 50) {
+          this.fpsDisplay.style.color = '#7ef29d';
+        } else if (currentFps >= 30) {
+          this.fpsDisplay.style.color = '#e5c158';
+        } else {
+          this.fpsDisplay.style.color = '#ff5555';
+        }
+      }
+      this.fpsFrames = 0;
+      this.fpsWindowStartMs = nowMs;
+    }
   }
 
   private getEl(selector: string): HTMLElement {
