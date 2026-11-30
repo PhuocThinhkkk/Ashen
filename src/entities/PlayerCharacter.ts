@@ -37,8 +37,8 @@ export class PlayerCharacter {
   }
 
   // Stats
-  public maxHp = 200;
-  public hp = 200;
+  public maxHp = 100;
+  public hp = 100;
   public maxStamina = 100;
   public stamina = 100;
   public staminaRegenDelay = 0;

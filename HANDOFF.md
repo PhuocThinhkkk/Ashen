@@ -213,7 +213,7 @@ npx playwright test tests/boss-ai-strafe.spec.ts tests/debug-tools-sandbox.spec.
 ### D. Potion Interrupt Handling & Charge Preservation
 - **Direct Consumption on Heal Tick:** In [`src/entities/player/PlayerLocomotion.ts`](./src/entities/player/PlayerLocomotion.ts), `player.healCharges` is decremented **only** when the heal tick actually occurs (~55% progress in `updateDrinkingState`, alongside `player.heal(40)`). Charges are not decremented in `startDrink()`, so interrupting before the heal tick (via taking damage, stagger, or dodge-canceling) naturally leaves the bottle of heal untouched without complex refund logic.
 - **Roll-Cancel Support:** In [`src/entities/player/PlayerLocomotion.ts`](./src/entities/player/PlayerLocomotion.ts), enabled dodge input during drinking to allow dodge-canceling an active heal when danger approaches.
-- **Agent Skill Index:** Documented in [`AGENTS.md`](./AGENTS.md) pointing agents to `.opencode/skills/` for domain expertise.
+- **Agent Skill Index:** Documented in [`AGENTS.md`](./AGENTS.md) pointing agents to `.agents/skills/` for domain expertise.
 - **Automated Verification:** Added dedicated test in [`tests/upper-lower-animation-layering.spec.ts`](./tests/upper-lower-animation-layering.spec.ts) validating charge preservation across damage interrupts and dodge cancels.
 
 ---
