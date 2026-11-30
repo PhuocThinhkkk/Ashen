@@ -50,19 +50,32 @@ souls-browser/
 │   │   ├── WeaponCollisionSystem.ts     # Continuous 3D swept segment-to-capsule math
 │   │   ├── WeaponHitboxVisualizer.ts    # Debug visualizer for swept blades
 │   │   └── WeaponSocketConfig.ts        # Hand socket transformation matrices
+│   ├── config/
+│   │   ├── boss/
+│   │   │   ├── bossPacing.config.ts       # Frozen Phase 1/2 pacing, sword aura & trail configs
+│   │   │   └── actions/*.config.ts        # Frozen per-action Flyweight configs (9 boss actions)
+│   │   └── bossAttackConfig.ts            # Compatibility barrel re-exporting src/config/boss/
 │   ├── core/
 │   │   ├── InputController.ts # Pointer-lock, mouse deltas, keyboard buffer & reset
-│   │   ├── Loop.ts            # Delta-clamped requestAnimationFrame tick coordinator
+│   │   ├── Loop.ts            # Delta-clamped tick coordinator + onFrameStart profiler hook
 │   │   └── Renderer.ts        # Three.js WebGLRenderer, shadow map, and DPR scaling
 │   ├── entities/
-│   │   ├── BossCharacter.ts   # Malakhor AI FSM, attacks, phase transition, reset
+│   │   ├── boss/
+│   │   │   ├── actions/       # IBossAction, BaseBossMeleeAction, BossActionRunner, 9 action classes
+│   │   │   ├── ai/            # BossArenaNavHelper, BossSubgoalEvaluator
+│   │   │   ├── animation/     # BossLocomotionAnimator, BossUpperLowerBodyController
+│   │   │   ├── combat/        # BossCombatState, BossCombatResolver, BossCombatSignals
+│   │   │   ├── BossAI.ts      # Goal-stack AI & centralized BOSS_CONFIG
+│   │   │   ├── BossTwoHandIK.ts # Analytical 2H left-arm grip IK
+│   │   │   └── BossWeapon.ts  # Boss greatsword, locators & deterministic Phase 2 flame aura
+│   │   ├── BossCharacter.ts   # Slim composition root (combatState, locomotion, bodyController, actionRunner)
 │   │   └── PlayerCharacter.ts # Player controller, movement, actions, stamina, reset
 │   ├── game/
-│   │   └── Game.ts            # Master engine coordinator, collision resolver, prewarm
+│   │   └── Game.ts            # Master engine coordinator, prewarm & primitive signal wiring
 │   ├── systems/
 │   │   ├── AudioSystem.ts          # Web Audio API procedural & buffer synthesizer
-│   │   ├── Hud.ts                  # Minimalist player/boss vitals & floating damage
-│   │   ├── PerformanceProfiler.ts  # 1% low FPS, spikes, CPU/WebGL split, JSON export
+│   │   ├── Hud.ts                  # Dirty-checked DOM vitals & translate3d lock-on reticle
+│   │   ├── PerformanceProfiler.ts  # Fixed ring-buffer FPS/wallFps profiler & JSON export
 │   │   ├── SettingsManager.ts      # Persistent graphics, VFX, and gameplay settings
 │   │   ├── SoulslikeCamera.ts      # 3rd-person follow, lock-on target tracking, shake
 │   │   └── VFXSystem.ts            # Master VFX coordinator, blood, sparks, trails
@@ -74,12 +87,13 @@ souls-browser/
 │   ├── vfx/
 │   │   ├── BloodBurstVFX.ts   # three.quarks directional arterial blood spray
 │   │   ├── GroundSlamVFX.ts   # Pre-allocated planar crack decals & shockwaves
-│   │   └── SlashArcRibbon.ts  # GLSL Simplex noise dynamic blade sweep ribbon
+│   │   └── SlashArcRibbon.ts  # GLSL Simplex noise ribbon + partial addUpdateRange() uploads
 │   ├── world/
-│   │   └── Arena.ts           # Sanctuary geometry, static shadow optimizations, embers
+│   │   └── Arena.ts           # Sanctuary geometry, static shadows & GPU ShaderMaterial dust
 │   ├── asset-test.ts          # Dual-track inspection harness entrypoint
 │   ├── main.ts                # Main game entrypoint
 │   └── styles.css             # AAA Dark-Fantasy design system & typography
+├── ARCHITECTURE.md            # Authoritative boss design patterns & 60fps hot-loop invariants
 ├── tests/                     # Playwright automated test suites (100% pass rate)
 │   ├── animation-capture.spec.ts
 │   ├── asset-test-dual-track.spec.ts

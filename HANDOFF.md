@@ -140,29 +140,42 @@ souls-browser/
 │   │   ├── KinematicCombatController.ts # Frame state machine, root motion & jump physics
 │   │   ├── KinematicData.ts             # Action frame definitions & socket bindings
 │   │   └── WeaponSocketConfig.ts        # Hand socket matrices (weapon & potion)
+│   ├── config/
+│   │   ├── boss/
+│   │   │   ├── bossPacing.config.ts       # Frozen Phase 1/2 pacing, sword aura & trail configs
+│   │   │   └── actions/*.config.ts        # Frozen per-action Flyweight configs (9 boss actions)
+│   │   └── bossAttackConfig.ts            # Compatibility barrel re-exporting src/config/boss/
 │   ├── core/
 │   │   ├── InputController.ts           # Keyboard, mouse look & pointer lock
-│   │   └── Loop.ts                      # Fixed 60Hz delta accumulator loop
+│   │   └── Loop.ts                      # Fixed 60Hz delta accumulator + onFrameStart profiler hook
 │   ├── entities/
 │   │   ├── boss/
-│   │   │   └── BossAI.ts                # BOSS_CONFIG, LIFO subgoal stack & heal punish
+│   │   │   ├── actions/                   # IBossAction, BaseBossMeleeAction, BossActionRunner, 9 action classes
+│   │   │   ├── ai/                        # BossArenaNavHelper, BossSubgoalEvaluator
+│   │   │   ├── animation/                 # BossLocomotionAnimator, BossUpperLowerBodyController
+│   │   │   ├── combat/                    # BossCombatState, BossCombatResolver, BossCombatSignals
+│   │   │   ├── BossAI.ts                  # BOSS_CONFIG, LIFO subgoal stack & heal punish
+│   │   │   ├── BossTwoHandIK.ts           # Analytical left-arm 2H grip IK
+│   │   │   └── BossWeapon.ts              # Greatsword mesh, locators & Phase 2 flame aura
 │   │   ├── player/
 │   │   │   ├── HealingFlask.ts          # Potion loading & procedural fallback
 │   │   │   └── PlayerLocomotion.ts      # Locomotion & upper-body blend overrides
-│   │   ├── BossCharacter.ts             # Boss entity, blend tree & action dispatch
+│   │   ├── BossCharacter.ts             # Slim composition root (combatState, locomotion, bodyController, actionRunner)
 │   │   └── PlayerCharacter.ts           # Player entity, combat states & heal loop
 │   ├── game/
-│   │   └── Game.ts                      # Master game coordinator & prewarm pipeline
+│   │   └── Game.ts                      # Master game coordinator, prewarm pipeline & primitive signal wiring
 │   ├── systems/
 │   │   ├── AudioSystem.ts               # Web Audio sound effects
-│   │   ├── Hud.ts                       # Minimalist player/boss health bars & damage numbers
-│   │   ├── PerformanceProfiler.ts       # 1% low FPS profiler & spike telemetry
+│   │   ├── Hud.ts                       # Dirty-checked DOM HUD & translate3d lock-on reticle
+│   │   ├── PerformanceProfiler.ts       # Fixed Float64Array ring-buffer profiler & wallFps telemetry
 │   │   ├── SettingsManager.ts           # Persistent graphics & gameplay settings
 │   │   └── SoulslikeCamera.ts           # 3rd-person lock-on camera & shake
 │   └── vfx/
 │       ├── BloodBurstVFX.ts             # three.quarks directional arterial blood
-│       ├── GroundSlamVFX.ts             # Planar ground crack decals
-│       └── SlashArcRibbon.ts            # Dynamic blade trail ribbon
+│       ├── GroundSlamVFX.ts             # Pre-allocated planar crack decals & shockwaves
+│       ├── RoarShockwaveVFX.ts          # Phase 2 Battlecry shockwave ring & wind particles
+│       └── SlashArcRibbon.ts            # Dynamic blade trail ribbon with addUpdateRange() uploads
+├── ARCHITECTURE.md                      # Detailed boss design patterns, module map & 60fps invariants
 ├── tests/
 │   ├── boss-ai-strafe.spec.ts           # 20 tests: Subgoals, Strafe, Punish, Turn Clamping
 │   ├── combat.spec.ts                   # E2E combat loop, YOU DIED, LEGEND VANQUISHED
@@ -231,6 +244,6 @@ npx playwright test tests/boss-ai-strafe.spec.ts tests/debug-tools-sandbox.spec.
 - `src/entities/boss/BossAI.ts`: Restored `turnRateDegreesPerSec: 140` matching unit test and specification.
 
 ### Key Guidelines for Next Tasks:
-1. **Boss Speed & Movement Tuning:** Always adjust values inside `BOSS_CONFIG` at the top of [`src/entities/boss/BossAI.ts`](./src/entities/boss/BossAI.ts). Do not hardcode velocities in switch branches.
+1. **Boss Architecture & Config Tuning:** Read [`ARCHITECTURE.md`](./ARCHITECTURE.md) before modifying boss logic. Tune Phase 1/2 pacing and per-action numbers in [`src/config/boss/`](./src/config/boss/actions/index.ts) and `BOSS_CONFIG` in [`src/entities/boss/BossAI.ts`](./src/entities/boss/BossAI.ts); keep move-specific state inside pre-allocated action classes under [`src/entities/boss/actions/`](./src/entities/boss/actions/BossActionRunner.ts) and obey all zero-allocation 60fps invariants.
 2. **Kinematic Jumping:** Never apply horizontal `stripRootMotionXZ` across all axes indiscriminately on the boss model; keep vertical hips height intact so the leap animation works in sync with `KinematicCombatController`.
-3. **Type Safety & Build:** Ensure `npm run build` succeeds after any file edits.
+3. **Type Safety, Build & FPS Gate:** Ensure `npm run build` succeeds after any file edits, and run `npx playwright test tests/performance-profiler-run.spec.ts --project=desktop-chrome` + `node scripts/analyze-report.mjs` when modifying combat, animation, HUD, or VFX hot paths.

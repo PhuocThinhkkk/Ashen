@@ -75,3 +75,20 @@ Every future edit to combat, boss actions, animation, HUD, or VFX must preserve 
 4. **Dirty-Checked Compositor HUD:** `Hud.ts` caches previously rendered values and skips redundant DOM writes; lock-on reticle tracking uses `transform: translate3d(...)` (`will-change: transform`) instead of layout `left`/`top`, and damage popups restart CSS animations via `requestAnimationFrame` without synchronous `offsetWidth` reflows.
 5. **GPU-Driven Particle & Partial Trail Uploads:** Arena ambient dust animates via GPU vertex `ShaderMaterial` (`uTime` uniform) with zero CPU vertex uploads (`Arena.ts`); weapon ribbons upload only the active vertex/UV slice via `clearUpdateRanges()` / `addUpdateRange()` (`SlashArcRibbon.ts`).
 6. **Bounded Lighting & Fragment Overdraw:** `BossWeapon` disables its Phase 2 `PointLight` in Phase 1 (`intensity = 0`, `visible = false`, `castShadow = false`) and uses deterministic trig flicker; `moonLight.shadow.camera` frustum is tightened around the active arena; `GroundSlamVFX` / `BOSS_ROAR_VFX_CONFIG` keep particle counts capped for locked 60fps frame budgets.
+
+---
+
+## 4. Performance Verification Baseline
+
+Run the standalone stress recorder and report analyzer after any hot-loop, animation, VFX, or HUD change:
+
+```bash
+npx playwright test tests/performance-profiler-run.spec.ts --project=desktop-chrome
+node scripts/analyze-report.mjs
+```
+
+Verified baseline after the Part 1 + Part 2 refactor (`1,187` stress frames):
+- **Wall-Clock FPS:** `59 FPS` average (`60 FPS` at end of stress phase)
+- **Engine Work:** `207 FPS` average (`4.52 ms` avg frame work: `1.25 ms` CPU logic, `3.27 ms` WebGL render)
+- **1% Low / Spikes:** `102 FPS` 1% low, `0` spikes `> 25ms`, `0` spikes `> 33.3ms`
+- **Scene Budget:** `32` draw calls, `198,551` triangles, `59.8 MB` JS heap

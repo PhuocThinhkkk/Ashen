@@ -37,9 +37,10 @@ Specialized domain skills, design references, and scripts are maintained in the 
    - Never decrement charges in `startDrink()`. If interrupted before 55% (via damage stagger or roll-cancel), the charge naturally remains intact without complex increment/refund logic.
    - Dodge roll is permitted during drinking (`PlayerDodgeHandler.startDodge` triggers `player.interruptDrink()`), allowing roll-cancels.
 
-2. **Boss Configuration:**
-   - All boss speeds, turning rates, and forward impulses are centralized in `BOSS_CONFIG` at the top of [`src/entities/boss/BossAI.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/boss/BossAI.ts).
+2. **Boss Configuration & Modular Architecture:**
+   - Combat tuning, Phase 1/2 pacing, and per-action timing/damage live in `Object.freeze()` Flyweight configs under [`src/config/boss/`](file:///c:/Users/hp/projects/app/souls-browser/src/config/boss/actions/index.ts) (`bossPacing.config.ts` and `actions/*.config.ts`), consumed by [`src/combat/FrameCombat.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/combat/FrameCombat.ts), [`src/config/bossAttackConfig.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/config/bossAttackConfig.ts), and `BOSS_CONFIG` at the top of [`src/entities/boss/BossAI.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/boss/BossAI.ts).
    - Never hardcode movement velocities or turn rates inside switch branches.
+   - [`BossCharacter`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/BossCharacter.ts) is a flat composition root (`combatState`, `locomotion`, `bodyController`, `actionRunner`) with pre-allocated State+Strategy actions in [`src/entities/boss/actions/`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/boss/actions/BossActionRunner.ts) and primitive signals in [`BossCombatSignals.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/boss/combat/BossCombatSignals.ts). See [`ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/ARCHITECTURE.md) for module layout and mandatory 60fps hot-loop invariants (zero per-frame allocations, zero-weight directional clip culling keeping `idleAction` active when `master > 0`, single `modelScene.updateMatrixWorld(true)`, dirty-checked compositor HUD, and GPU dust).
 
 3. **Hand Socket Transforms:**
    - Default sockets for weapon and healing flask are configured in [`src/combat/WeaponSocketConfig.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/combat/WeaponSocketConfig.ts).
@@ -48,7 +49,8 @@ Specialized domain skills, design references, and scripts are maintained in the 
 4. **Verification & Quality Gate:**
    - Always run `npm run build` (`tsc && vite build`) to ensure 0 TypeScript and bundling errors.
    - Run relevant Playwright test suites before marking tasks complete:
+     - `npx playwright test tests/boss-ai-strafe.spec.ts tests/ds3-locomotion-phase2.spec.ts tests/asset-test-dual-track.spec.ts --project=desktop-chrome`
+     - `npx playwright test tests/vfx-combat.spec.ts --project=desktop-chrome`
+     - `npx playwright test tests/performance-profiler-run.spec.ts --project=desktop-chrome` (`node scripts/analyze-report.mjs` to check `>= 58–60 FPS` wall-clock & `0` spikes `> 25ms`)
      - `npx playwright test tests/upper-lower-animation-layering.spec.ts --project=desktop-chrome`
      - `npx playwright test tests/combat.spec.ts --project=desktop-chrome`
-     - `npx playwright test tests/boss-ai-strafe.spec.ts --project=desktop-chrome`
-     - `npx playwright test tests/asset-test-dual-track.spec.ts --project=desktop-chrome`
