@@ -1,0 +1,77 @@
+# Architecture & Performance Guide
+
+## 1. Engine & Simulation Loop
+
+- **Fixed Timestep Loop ([`src/core/Loop.ts`](src/core/Loop.ts)):** Decouples 60Hz fixed simulation (`fixedDt = 1/60`) from display refresh rates. `onFrameStart` invokes `PerformanceProfiler.beginFrame()` at the true start of each frame so `wallFps` and `cpuTimeMs` match actual browser frame intervals.
+- **Root-Motion Kinematics ([`src/combat/KinematicCombatController.ts`](src/combat/KinematicCombatController.ts)):** Drives ground lunge displacements, slide curves, jump arcs, hitboxes, and trail windows deterministically from animation clip time without allocating per-frame math objects.
+- **Game Orchestrator ([`src/game/Game.ts`](src/game/Game.ts)):** Wires Three.js scene, renderer, pre-warmed VFX/audio pools, pre-allocated `collisionContext`, and `BossCombatSignalBus` callbacks.
+
+---
+
+## 2. Boss Entity Architecture (`Malakhor`)
+
+`BossCharacter` ([`src/entities/BossCharacter.ts`](src/entities/BossCharacter.ts)) acts as a **flat composition root** owning four pre-allocated, single-responsibility subsystems instantiated once at construction time, plus backward-compatible pass-through accessors for diagnostics, test hooks, and duel stages.
+
+```text
+src/
+├── config/boss/
+│   ├── bossPacing.config.ts               # Frozen Phase 1/2 speeds, sword aura & blade trail configs
+│   └── actions/                           # Flyweight Object.freeze() per-action configs
+│       ├── types.ts                       # BossActionId, BossMeleeActionConfig, BossDodgeDirection
+│       ├── lightSlash.config.ts           # Swift Greatsword Slash (attack_light)
+│       ├── downwardCleave.config.ts       # Downward Cleave (attack_heavy)
+│       ├── slashCombo.config.ts           # Relentless Flurry (attack_combo)
+│       ├── spinMaelstrom.config.ts        # Ashen Maelstrom (attack_360)
+│       ├── spartanKick.config.ts          # Spartan Kick (kick)
+│       ├── slideAttack.config.ts          # Ashen Slide Cleave (attack_slide)
+│       ├── jumpAttack.config.ts           # Leaping Wrath (attack_jump)
+│       ├── phase2Roar.config.ts           # Phase 2 Battlecry & Roar VFX tuning
+│       ├── repositionDodge.config.ts      # Directional Jump Reposition tables
+│       └── index.ts                       # Shared frozen lookup registry
+│
+└── entities/boss/
+    ├── BossAI.ts                          # Goal-stack AI dispatching BossActionRunner & locomotion
+    ├── BossWeapon.ts                      # Greatsword mesh, blade locators, deterministic Phase 2 flame
+    ├── BossTwoHandIK.ts                   # Analytical left-arm 2H grip IK
+    ├── animation/
+    │   ├── BossLocomotionAnimator.ts      # 6-clip locomotion blend, stride phase, zero-weight culling
+    │   └── BossUpperLowerBodyController.ts# Upper/lower split clips, turns, dodge layers, T-pose guard
+    ├── combat/
+    │   ├── BossCombatState.ts             # HP, poise, isPhase2, BossLifecycleState const enum, telegraphGlow
+    │   ├── BossCombatResolver.ts          # Pure weapon/capsule collision resolution helpers
+    │   └── BossCombatSignals.ts           # Typed primitive Observer signal bus
+    └── actions/
+        ├── IBossAction.ts                 # BossActionPhase const enum, IBossAction, BossActionHost
+        ├── BaseBossMeleeAction.ts         # Shallow 1-level Template Method (windup/active/recovery/combo)
+        ├── BossActionRunner.ts            # Pre-allocates & caches all 9 actions; swaps active ref
+        ├── LightSlashAction.ts
+        ├── DownwardCleaveAction.ts
+        ├── SlashComboAction.ts
+        ├── SpinMaelstromAction.ts
+        ├── SpartanKickAction.ts
+        ├── SlideAttackAction.ts
+        ├── JumpAttackAction.ts
+        ├── Phase2RoarAction.ts
+        └── RepositionDodgeAction.ts
+```
+
+### Selected Design Patterns
+
+1. **Flat Composition (over deep inheritance):** `BossCharacter` delegates to `combatState`, `locomotion`, `bodyController`, and `actionRunner`. Fixed constructor field initialization preserves monomorphic V8 hidden classes.
+2. **State + Strategy (`IBossAction` + `BossActionRunner`):** All 9 concrete boss action objects are pre-allocated **once** in `BossActionRunner`'s constructor and swapped by reference (`this.currentAction`). Each action encapsulates its own `BossActionPhase` (`const enum`), local timers, trigger guards, and scratch vectors.
+3. **Shallow 1-Level Template Method (`BaseBossMeleeAction`):** Shares windup/active/recovery progression, telegraph glow, combo followups, and recovery roll-evade triggers across the 7 melee actions (inheritance depth = 1) while keeping `Phase2RoarAction` and `RepositionDodgeAction` standalone.
+4. **Flyweight (`src/config/boss/`):** Tuning constants, animation clip bindings, timings, and VFX numbers live in `Object.freeze()` config modules shared by `FrameCombat.ts` (`BOSS_ATTACKS`), `bossAttackConfig.ts`, `BossAI.ts` (`BOSS_CONFIG`), and action classes.
+5. **Typed Primitive Observer (`BossCombatSignalBus`):** Emits primitive callbacks (`(x, y, z)`, `(dirX, dirZ, force, dist)`, `(damage, x, y, z)`) consumed by `Game.bindBossSignals()` without allocating `{ ... }` event payloads or temporary vectors.
+
+---
+
+## 3. Mandatory 60fps Hot-Loop Invariants
+
+Every future edit to combat, boss actions, animation, HUD, or VFX must preserve these verified invariants:
+
+1. **Zero Per-Frame Heap Allocations:** Never call `new THREE.Vector3()`, `new THREE.Quaternion()`, `new THREE.Color()`, `new Set()`, `.slice()`, `.shift()`, or allocate closures/`{ ... }` payloads inside `update(dt)` paths. Use module-level or constructor-bound scratch instances and fixed typed-array ring buffers (`Float64Array` in `PerformanceProfiler`).
+2. **Zero-Weight `AnimationMixer` Clip Culling:** `BossLocomotionAnimator.applyLocomotionActionWeight` keeps `idleAction` active when `master > 0` (`cullZeroWeight = false` to prevent T-pose edge cases during crossfades) and stops all 5 directional locomotion clips whenever `weight <= 0.001 || master <= 0`.
+3. **Single World-Matrix Cascade:** `BossCharacter.update()` runs a single `this.modelScene.updateMatrixWorld(true)` after `mixer.update(delta)` so sockets and `BossTwoHandIK` read fresh transforms without cascading per-bone updates (`BossTwoHandIK` only updates left-arm matrices when `gripWeight > 0.005`).
+4. **Dirty-Checked Compositor HUD:** `Hud.ts` caches previously rendered values and skips redundant DOM writes; lock-on reticle tracking uses `transform: translate3d(...)` (`will-change: transform`) instead of layout `left`/`top`, and damage popups restart CSS animations via `requestAnimationFrame` without synchronous `offsetWidth` reflows.
+5. **GPU-Driven Particle & Partial Trail Uploads:** Arena ambient dust animates via GPU vertex `ShaderMaterial` (`uTime` uniform) with zero CPU vertex uploads (`Arena.ts`); weapon ribbons upload only the active vertex/UV slice via `clearUpdateRanges()` / `addUpdateRange()` (`SlashArcRibbon.ts`).
+6. **Bounded Lighting & Fragment Overdraw:** `BossWeapon` disables its Phase 2 `PointLight` in Phase 1 (`intensity = 0`, `visible = false`, `castShadow = false`) and uses deterministic trig flicker; `moonLight.shadow.camera` frustum is tightened around the active arena; `GroundSlamVFX` / `BOSS_ROAR_VFX_CONFIG` keep particle counts capped for locked 60fps frame budgets.
