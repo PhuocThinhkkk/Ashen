@@ -582,9 +582,15 @@ export class DynamicWeaponTrail {
       }
     }
 
+    const posAttr = this.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const uvAttr = this.geometry.getAttribute('uv') as THREE.BufferAttribute;
+    posAttr.clearUpdateRanges();
+    posAttr.addUpdateRange(0, pairCount * 6);
+    posAttr.needsUpdate = true;
+    uvAttr.clearUpdateRanges();
+    uvAttr.addUpdateRange(0, pairCount * 4);
+    uvAttr.needsUpdate = true;
     this.geometry.setDrawRange(0, Math.max(0, (pairCount - 1) * 6));
-    (this.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
-    (this.geometry.getAttribute('uv') as THREE.BufferAttribute).needsUpdate = true;
   }
 
   public dispose(): void {

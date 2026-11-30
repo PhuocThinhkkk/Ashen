@@ -138,11 +138,11 @@ export const BOSS_ROAR_VFX_CONFIG = Object.freeze({
   ringDuration: 0.5,
   ringStartLife: 0.45,
   ringBezierSizes: Object.freeze([0.6, 5.0, 9.5, 13.5] as const),
-  windDuration: 0.6,
-  windStartLife: 0.55,
+  windDuration: 0.55,
+  windStartLife: 0.5,
   windStartSpeed: 16.0,
-  windStartSize: 1.8,
-  windParticleCount: 28,
+  windStartSize: 1.4,
+  windParticleCount: 18,
 });
 
 export const BOSS_BLADE_TRAIL_CONFIG = Object.freeze({

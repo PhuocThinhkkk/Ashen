@@ -473,11 +473,11 @@ export class Game {
     this.moonLight.shadow.mapSize.set(2048, 2048);
     this.moonLight.shadow.bias = -0.0003;
     this.moonLight.shadow.camera.near = 1;
-    this.moonLight.shadow.camera.far = 70;
-    this.moonLight.shadow.camera.left = -24;
-    this.moonLight.shadow.camera.right = 24;
-    this.moonLight.shadow.camera.top = 24;
-    this.moonLight.shadow.camera.bottom = -24;
+    this.moonLight.shadow.camera.far = 55;
+    this.moonLight.shadow.camera.left = -20;
+    this.moonLight.shadow.camera.right = 20;
+    this.moonLight.shadow.camera.top = 20;
+    this.moonLight.shadow.camera.bottom = -20;
     this.scene.add(this.moonLight);
 
     // Rim light from opposite angle

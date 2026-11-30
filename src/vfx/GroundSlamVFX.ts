@@ -90,7 +90,7 @@ export class GroundSlamVFX {
       const colorRamp = new ColorOverLife(dustGradient);
 
       const sizeCurve = new SizeOverLife(
-        new PiecewiseBezier([[new Bezier(1.0, 1.45, 1.95, 2.35), 0]]),
+        new PiecewiseBezier([[new Bezier(0.9, 1.3, 1.65, 1.85), 0]]),
       );
       const drag = new SpeedOverLife(
         new PiecewiseBezier([[new Bezier(1.0, 0.35, 0.10, 0.02), 0]]),
@@ -99,18 +99,18 @@ export class GroundSlamVFX {
       const rotation = new RotationOverLife(new IntervalValue(-0.25, 0.25));
 
       const ps = new ParticleSystem({
-        duration: 3.3,
+        duration: 2.2,
         looping: false,
-        startLife: new IntervalValue(2.4, 3.4),
+        startLife: new IntervalValue(1.5, 2.2),
         startSpeed: new IntervalValue(2.4, 4.4),
-        startSize: new IntervalValue(0.95, 1.35),
+        startSize: new IntervalValue(0.85, 1.2),
         startRotation: new IntervalValue(0, Math.PI * 2),
         startColor: new ConstantColor(new Vector4(0.72, 0.66, 0.56, 0.82)),
         emissionOverTime: new ConstantValue(0),
         emissionBursts: [
           {
             time: 0,
-            count: new IntervalValue(48, 62),
+            count: new IntervalValue(24, 34),
             cycle: 1,
             interval: 0.01,
             probability: 1,
@@ -167,7 +167,7 @@ export class GroundSlamVFX {
         emissionBursts: [
           {
             time: 0,
-            count: new IntervalValue(35, 60),
+            count: new IntervalValue(20, 32),
             cycle: 1,
             interval: 0.01,
             probability: 1,

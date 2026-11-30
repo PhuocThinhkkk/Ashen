@@ -184,12 +184,12 @@ export class BossWeapon {
       this.sparkTexture.offset.y = (this.auraTimer * cfg.sparkScrollSpeed + Math.sin(this.auraTimer * 20.0) * 0.1) % 1.0;
     }
 
-    const flicker = Math.sin(this.auraTimer * 26.0) * 0.15 + (Math.random() - 0.5) * 0.08;
+    const flicker = Math.sin(this.auraTimer * 26.0) * 0.15 + Math.cos(this.auraTimer * 43.0) * 0.05;
     if (this.auraMaterial) {
       this.auraMaterial.opacity = THREE.MathUtils.clamp(0.82 + flicker, 0.5, 1.0);
     }
     if (this.sparkMaterial) {
-      this.sparkMaterial.opacity = Math.random() > 0.35 ? 0.85 : 0.25;
+      this.sparkMaterial.opacity = Math.sin(this.auraTimer * 37.0) > -0.2 ? 0.85 : 0.25;
     }
     if (this.bladePointLight && this.bladePointLight.visible) {
       this.bladePointLight.intensity = Math.max(1.8, cfg.pointLightIntensity + flicker * 1.6);

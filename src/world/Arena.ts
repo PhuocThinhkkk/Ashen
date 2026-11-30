@@ -9,12 +9,37 @@ export interface ArenaConfig {
  * Open flat plain arena designed for clean VFX visibility and unobstructed combat.
  * Replaces high raised dais and pillars with an expansive grounded terrain.
  */
+const DUST_VERTEX_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uPointSize;
+  void main() {
+    vec3 pos = position;
+    pos.y = 0.2 + mod(pos.y - 0.2 + uTime * 0.35, 4.3);
+    vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+    gl_PointSize = uPointSize * (300.0 / max(1.0, -mvPosition.z));
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`;
+
+const DUST_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  void main() {
+    vec2 c = gl_PointCoord - vec2(0.5);
+    float d2 = dot(c, c);
+    if (d2 > 0.25) discard;
+    float alpha = (1.0 - d2 * 4.0) * uOpacity;
+    gl_FragColor = vec4(uColor, alpha);
+  }
+`;
+
 export class Arena {
   public readonly group = new THREE.Group();
   public readonly radius: number;
   public floorMesh!: THREE.Mesh;
   public wallMesh!: THREE.Mesh;
   private readonly particleSystem: THREE.Points;
+  private dustMaterial!: THREE.ShaderMaterial;
   private floorTexture?: THREE.CanvasTexture;
   private floorNormal?: THREE.CanvasTexture;
 
@@ -102,32 +127,30 @@ export class Arena {
 
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
 
-    const mat = new THREE.PointsMaterial({
-      color: 0xd4a373,
-      size: 0.06,
+    this.dustMaterial = new THREE.ShaderMaterial({
+      vertexShader: DUST_VERTEX_SHADER,
+      fragmentShader: DUST_FRAGMENT_SHADER,
+      uniforms: {
+        uTime: { value: 0 },
+        uPointSize: { value: 0.06 },
+        uColor: { value: new THREE.Color(0xd4a373) },
+        uOpacity: { value: 0.35 },
+      },
       transparent: true,
-      opacity: 0.35,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
-    return new THREE.Points(geo, mat);
+    return new THREE.Points(geo, this.dustMaterial);
   }
 
-  public update(delta: number, _elapsed: number): void {
+  public update(_delta: number, elapsed: number): void {
     const arenaDustEnabled = SettingsManager.getInstance().data.vfx.arenaDust;
     this.particleSystem.visible = arenaDustEnabled;
 
     if (arenaDustEnabled) {
-      const posAttr = this.particleSystem.geometry.attributes.position as THREE.BufferAttribute;
-      const array = posAttr.array as Float32Array;
-      for (let i = 0; i < array.length; i += 3) {
-        array[i + 1] += delta * 0.35;
-        if (array[i + 1] > 4.5) {
-          array[i + 1] = 0.2;
-        }
-      }
-      posAttr.needsUpdate = true;
+      // Animate ambient dust on GPU via uniform — zero CPU loop and zero buffer uploads
+      this.dustMaterial.uniforms.uTime.value = elapsed;
     }
   }
 
@@ -221,6 +244,8 @@ export class Arena {
   public dispose(): void {
     if (this.floorTexture) this.floorTexture.dispose();
     if (this.floorNormal) this.floorNormal.dispose();
+    this.particleSystem.geometry.dispose();
+    this.dustMaterial.dispose();
 
     this.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {

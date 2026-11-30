@@ -50,6 +50,21 @@ export class Hud {
   private fpsWindowStartMs = 0;
   private static readonly FPS_SAMPLE_WINDOW_MS = 350;
 
+  // Cached DOM state to eliminate redundant 60Hz style/text mutations
+  private lastPlayerHpPct = -1;
+  private lastPlayerHpText = '';
+  private lastPlayerChipPct = -1;
+  private lastStaminaPct = -1;
+  private lastStaminaText = '';
+  private lastBossHpPct = -1;
+  private lastBossChipPct = -1;
+  private lastHealCharges = -1;
+  private lastLockonVisible: boolean | null = null;
+  private lastReticleX = Number.NaN;
+  private lastReticleY = Number.NaN;
+  private lastDeathVisible: boolean | null = null;
+  private lastVictoryVisible: boolean | null = null;
+
   // Damage Number Object Pool
   private readonly damagePool: PooledDamageSlot[] = [];
   private readonly damagePoolSize = 10;
@@ -188,10 +203,17 @@ export class Hud {
     // Potion HUD
     this.updateHealCharges(healCharges, maxHealCharges);
 
-    // 1. Player HP
-    const hpPct = Math.max(0, Math.min(100, (playerHp / playerMaxHp) * 100));
-    this.playerHpFill.style.width = `${hpPct}%`;
-    this.playerHpText.textContent = `${Math.ceil(playerHp)} / ${playerMaxHp}`;
+    // 1. Player HP (dirty-checked DOM writes)
+    const hpPct = Math.round(Math.max(0, Math.min(100, (playerHp / playerMaxHp) * 100)) * 10) / 10;
+    if (hpPct !== this.lastPlayerHpPct) {
+      this.lastPlayerHpPct = hpPct;
+      this.playerHpFill.style.width = `${hpPct}%`;
+    }
+    const hpText = `${Math.ceil(playerHp)} / ${playerMaxHp}`;
+    if (hpText !== this.lastPlayerHpText) {
+      this.lastPlayerHpText = hpText;
+      this.playerHpText.textContent = hpText;
+    }
 
     // Slow lag on damage chip
     if (this.playerChipHp > playerHp) {
@@ -199,46 +221,79 @@ export class Hud {
     } else {
       this.playerChipHp = playerHp;
     }
-    const chipPct = Math.max(0, Math.min(100, (this.playerChipHp / playerMaxHp) * 100));
-    this.playerHpChip.style.width = `${chipPct}%`;
+    const chipPct = Math.round(Math.max(0, Math.min(100, (this.playerChipHp / playerMaxHp) * 100)) * 10) / 10;
+    if (chipPct !== this.lastPlayerChipPct) {
+      this.lastPlayerChipPct = chipPct;
+      this.playerHpChip.style.width = `${chipPct}%`;
+    }
 
-    // 2. Player Stamina
-    const staminaPct = Math.max(0, Math.min(100, (playerStamina / playerMaxStamina) * 100));
-    this.playerStaminaFill.style.width = `${staminaPct}%`;
-    this.playerStaminaText.textContent = `${Math.ceil(playerStamina)} / ${playerMaxStamina}`;
+    // 2. Player Stamina (dirty-checked DOM writes)
+    const staminaPct = Math.round(Math.max(0, Math.min(100, (playerStamina / playerMaxStamina) * 100)) * 10) / 10;
+    if (staminaPct !== this.lastStaminaPct) {
+      this.lastStaminaPct = staminaPct;
+      this.playerStaminaFill.style.width = `${staminaPct}%`;
+    }
+    const staminaText = `${Math.ceil(playerStamina)} / ${playerMaxStamina}`;
+    if (staminaText !== this.lastStaminaText) {
+      this.lastStaminaText = staminaText;
+      this.playerStaminaText.textContent = staminaText;
+    }
 
-    // 3. Boss HP
-    const bossPct = Math.max(0, Math.min(100, (bossHp / bossMaxHp) * 100));
-    this.bossHpFill.style.width = `${bossPct}%`;
+    // 3. Boss HP (dirty-checked DOM writes)
+    const bossPct = Math.round(Math.max(0, Math.min(100, (bossHp / bossMaxHp) * 100)) * 10) / 10;
+    if (bossPct !== this.lastBossHpPct) {
+      this.lastBossHpPct = bossPct;
+      this.bossHpFill.style.width = `${bossPct}%`;
+    }
 
     if (this.bossChipHp > bossHp) {
       this.bossChipHp = Math.max(bossHp, this.bossChipHp - delta * 60.0);
     } else {
       this.bossChipHp = bossHp;
     }
-    const bossChipPct = Math.max(0, Math.min(100, (this.bossChipHp / bossMaxHp) * 100));
-    this.bossHpChip.style.width = `${bossChipPct}%`;
-
-    // 4. Lock-On Reticle
-    if (isLockedOn && reticleScreenPos) {
-      this.lockonReticle.classList.remove('hidden');
-      this.lockonReticle.style.left = `${reticleScreenPos.x}px`;
-      this.lockonReticle.style.top = `${reticleScreenPos.y}px`;
-    } else {
-      this.lockonReticle.classList.add('hidden');
+    const bossChipPct = Math.round(Math.max(0, Math.min(100, (this.bossChipHp / bossMaxHp) * 100)) * 10) / 10;
+    if (bossChipPct !== this.lastBossChipPct) {
+      this.lastBossChipPct = bossChipPct;
+      this.bossHpChip.style.width = `${bossChipPct}%`;
     }
 
-    // 5. Game Over / Victory Banners
-    if (isPlayerDead) {
-      this.deathOverlay.classList.remove('hidden');
-    } else {
-      this.deathOverlay.classList.add('hidden');
+    // 4. Lock-On Reticle (GPU-composited translate3d, dirty-checked)
+    const showReticle = Boolean(isLockedOn && reticleScreenPos);
+    if (showReticle !== this.lastLockonVisible) {
+      this.lastLockonVisible = showReticle;
+      if (showReticle) {
+        this.lockonReticle.classList.remove('hidden');
+      } else {
+        this.lockonReticle.classList.add('hidden');
+      }
+    }
+    if (showReticle && reticleScreenPos) {
+      const rx = Math.round(reticleScreenPos.x * 2) * 0.5;
+      const ry = Math.round(reticleScreenPos.y * 2) * 0.5;
+      if (rx !== this.lastReticleX || ry !== this.lastReticleY) {
+        this.lastReticleX = rx;
+        this.lastReticleY = ry;
+        this.lockonReticle.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -50%)`;
+      }
     }
 
-    if (isBossDead) {
-      this.victoryOverlay.classList.remove('hidden');
-    } else {
-      this.victoryOverlay.classList.add('hidden');
+    // 5. Game Over / Victory Banners (dirty-checked)
+    if (isPlayerDead !== this.lastDeathVisible) {
+      this.lastDeathVisible = isPlayerDead;
+      if (isPlayerDead) {
+        this.deathOverlay.classList.remove('hidden');
+      } else {
+        this.deathOverlay.classList.add('hidden');
+      }
+    }
+
+    if (isBossDead !== this.lastVictoryVisible) {
+      this.lastVictoryVisible = isBossDead;
+      if (isBossDead) {
+        this.victoryOverlay.classList.remove('hidden');
+      } else {
+        this.victoryOverlay.classList.add('hidden');
+      }
     }
 
     // 6. Update active damage numbers
@@ -272,14 +327,19 @@ export class Hud {
     slot.wrapper.style.display = 'block';
 
     slot.wrapper.classList.remove('anim-active');
-    void slot.wrapper.offsetWidth;
-    slot.wrapper.classList.add('anim-active');
+    requestAnimationFrame(() => {
+      if (slot.active) {
+        slot.wrapper.classList.add('anim-active');
+      }
+    });
 
     slot.active = true;
     slot.timer = 0;
   }
 
   public updateHealCharges(charges: number, _maxCharges = 2): void {
+    if (charges === this.lastHealCharges) return;
+    this.lastHealCharges = charges;
     if (this.potionChargesBadge) {
       this.potionChargesBadge.textContent = `${charges}`;
     }
@@ -293,6 +353,19 @@ export class Hud {
   }
 
   public reset(): void {
+    this.lastDeathVisible = false;
+    this.lastVictoryVisible = false;
+    this.lastLockonVisible = false;
+    this.lastReticleX = Number.NaN;
+    this.lastReticleY = Number.NaN;
+    this.lastPlayerHpPct = -1;
+    this.lastPlayerHpText = '';
+    this.lastPlayerChipPct = -1;
+    this.lastStaminaPct = -1;
+    this.lastStaminaText = '';
+    this.lastBossHpPct = -1;
+    this.lastBossChipPct = -1;
+    this.lastHealCharges = -1;
     this.deathOverlay.classList.add('hidden');
     this.victoryOverlay.classList.add('hidden');
     this.lockonReticle.classList.add('hidden');
