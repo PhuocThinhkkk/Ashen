@@ -247,6 +247,7 @@ export class BossCharacter {
   public vfxSystem: VFXSystem | null = null;
   public audioSystem: AudioSystem | null = null;
   private readonly actions = new Map<string, THREE.AnimationAction>();
+  private readonly locoActionSet = new Set<THREE.AnimationAction>();
   private currentAction: THREE.AnimationAction | null = null;
   private modelScene: THREE.Group | null = null;
   public rawClips: THREE.AnimationClip[] = [];
@@ -542,33 +543,35 @@ export class BossCharacter {
     this.strafeRightAction = this.findAction('strafe_right');
     this.runAction = this.findAction('run');
 
-    const locoActions = [
-      this.idleAction,
-      this.walkForwardAction,
-      this.walkBackAction,
-      this.strafeLeftAction,
-      this.strafeRightAction,
-      this.runAction,
-    ];
+    this.locoActionSet.clear();
+    if (this.idleAction) this.locoActionSet.add(this.idleAction);
+    if (this.walkForwardAction) this.locoActionSet.add(this.walkForwardAction);
+    if (this.walkBackAction) this.locoActionSet.add(this.walkBackAction);
+    if (this.strafeLeftAction) this.locoActionSet.add(this.strafeLeftAction);
+    if (this.strafeRightAction) this.locoActionSet.add(this.strafeRightAction);
+    if (this.runAction) this.locoActionSet.add(this.runAction);
 
-    for (const action of locoActions) {
-      if (!action) continue;
-      action.enabled = true;
+    for (const action of this.locoActionSet) {
       action.setLoop(THREE.LoopRepeat, Infinity);
       action.setEffectiveTimeScale(1.0);
       action.clampWhenFinished = false;
-      action.setEffectiveWeight(action === this.idleAction ? 1.0 : 0.0);
-      action.play();
+      if (action === this.idleAction) {
+        action.enabled = true;
+        action.setEffectiveWeight(1.0);
+        if (!action.isRunning()) action.play();
+      } else {
+        // Keep zero-weight locomotion clips stopped so AnimationMixer skips interpolating unused bones
+        action.setEffectiveWeight(0.0);
+        action.stop();
+      }
     }
 
-    this.currentWeights = {
-      idle: 1.0,
-      walkForward: 0.0,
-      walkBack: 0.0,
-      strafeLeft: 0.0,
-      strafeRight: 0.0,
-      run: 0.0,
-    };
+    this.currentWeights.idle = 1.0;
+    this.currentWeights.walkForward = 0.0;
+    this.currentWeights.walkBack = 0.0;
+    this.currentWeights.strafeLeft = 0.0;
+    this.currentWeights.strafeRight = 0.0;
+    this.currentWeights.run = 0.0;
     this.locomotionMasterWeight = 1.0;
     this.repositionCrossfadeWeight = 0.0;
     this.isLocomotionActive = true;
@@ -583,21 +586,7 @@ export class BossCharacter {
    * @returns Updates blended weights across idle, walkForward, walkBack, and strafe animation actions.
    */
   public updateLocomotionWeights(delta: number, strafeDir: number, radialFactor: number): void {
-    // 1. Keep walk_forward, walk_back, strafe_left, strafe_right, and run synchronized to continuous locomotionPhase
-    const syncClipPhase = (action: THREE.AnimationAction | null) => {
-      if (!action) return;
-      const dur = action.getClip().duration;
-      if (dur > 0) {
-        action.time = this.locomotionPhase * dur;
-      }
-    };
-    syncClipPhase(this.walkForwardAction);
-    syncClipPhase(this.walkBackAction);
-    syncClipPhase(this.strafeLeftAction);
-    syncClipPhase(this.strafeRightAction);
-    syncClipPhase(this.runAction);
-
-    // 2. Smoothly calculate directional target weights (radialFactor > 1.0 blends walkForward -> run sprint)
+    // 1. Smoothly calculate directional target weights (radialFactor > 1.0 blends walkForward -> run sprint)
     const clampedRadial = THREE.MathUtils.clamp(radialFactor, -1.0, 1.0);
     const runBlend = radialFactor > 1.0 && this.runAction ? Math.min(1.0, radialFactor - 1.0) : 0.0;
     const moveMag = Math.min(1.0, Math.sqrt(strafeDir * strafeDir + clampedRadial * clampedRadial));
@@ -647,29 +636,32 @@ export class BossCharacter {
       this.currentWeights.idle = 1.0;
     }
 
-    // 4. Advance locomotion blend weights (zero-allocation direct slot update)
+    // 4. Advance locomotion blend weights (zero-allocation direct slot update + zero-weight culling)
     const master = this.locomotionMasterWeight;
     const totalTurnWeight = Math.min(1.0, this.currentTurnLeftWeight + this.currentTurnRightWeight);
     const locoBaseScale = master * (1.0 - totalTurnWeight);
 
-    this.applyLocomotionActionWeight(this.idleAction, this.currentWeights.idle * locoBaseScale, master);
+    this.applyLocomotionActionWeight(this.idleAction, this.currentWeights.idle * locoBaseScale, master, false);
     this.applyLocomotionActionWeight(
       this.walkForwardAction,
       this.currentWeights.walkForward * locoBaseScale,
       master,
+      true,
     );
-    this.applyLocomotionActionWeight(this.walkBackAction, this.currentWeights.walkBack * locoBaseScale, master);
+    this.applyLocomotionActionWeight(this.walkBackAction, this.currentWeights.walkBack * locoBaseScale, master, true);
     this.applyLocomotionActionWeight(
       this.strafeLeftAction,
       this.currentWeights.strafeLeft * locoBaseScale,
       master,
+      true,
     );
     this.applyLocomotionActionWeight(
       this.strafeRightAction,
       this.currentWeights.strafeRight * locoBaseScale,
       master,
+      true,
     );
-    this.applyLocomotionActionWeight(this.runAction, this.currentWeights.run * locoBaseScale, master);
+    this.applyLocomotionActionWeight(this.runAction, this.currentWeights.run * locoBaseScale, master, true);
 
     // 6. Dominant clip reflects active locomotion state
     if (this.isLocomotionActive && master > 0.3) {
@@ -834,16 +826,8 @@ export class BossCharacter {
     }
 
     // Stop any unrelated non-locomotion actions (e.g. fading leftover clip) so no 3-way pose mixing occurs
-    const locoSet = new Set<THREE.AnimationAction | null>([
-      this.idleAction,
-      this.walkForwardAction,
-      this.walkBackAction,
-      this.strafeLeftAction,
-      this.strafeRightAction,
-      this.runAction,
-    ]);
     for (const action of this.actions.values()) {
-      if (action !== fullAction && action !== prevAttack && !locoSet.has(action)) {
+      if (action !== fullAction && action !== prevAttack && !this.locoActionSet.has(action)) {
         action.stop();
         action.setEffectiveWeight(0);
       }
@@ -1022,14 +1006,12 @@ export class BossCharacter {
     this.outgoingAction = finishing && finishing.isRunning() ? finishing : null;
     this.isLocomotionActive = true;
     this.locomotionFadeDuration = Math.max(0.12, fadeDuration);
-    this.currentWeights = {
-      idle: 1.0,
-      walkForward: 0.0,
-      walkBack: 0.0,
-      strafeLeft: 0.0,
-      strafeRight: 0.0,
-      run: 0.0,
-    };
+    this.currentWeights.idle = 1.0;
+    this.currentWeights.walkForward = 0.0;
+    this.currentWeights.walkBack = 0.0;
+    this.currentWeights.strafeLeft = 0.0;
+    this.currentWeights.strafeRight = 0.0;
+    this.currentWeights.run = 0.0;
 
     if (this.idleAction) {
       this.idleAction.enabled = true;
@@ -1047,16 +1029,8 @@ export class BossCharacter {
       (this.currentAction && this.currentAction !== this.idleAction ? this.currentAction : null);
 
     // Clear any other stale non-locomotion actions immediately
-    const locoSet = new Set<THREE.AnimationAction | null>([
-      this.idleAction,
-      this.walkForwardAction,
-      this.walkBackAction,
-      this.strafeLeftAction,
-      this.strafeRightAction,
-      this.runAction,
-    ]);
     for (const action of this.actions.values()) {
-      if (action !== finishing && !locoSet.has(action)) {
+      if (action !== finishing && !this.locoActionSet.has(action)) {
         action.stop();
         action.setEffectiveWeight(0);
       }
@@ -1215,16 +1189,8 @@ export class BossCharacter {
         ? this.currentAction
         : null;
 
-    const locoSet = new Set<THREE.AnimationAction | null>([
-      this.idleAction,
-      this.walkForwardAction,
-      this.walkBackAction,
-      this.strafeLeftAction,
-      this.strafeRightAction,
-      this.runAction,
-    ]);
     for (const a of this.actions.values()) {
-      if (a !== action && a !== prevNonLoco && !locoSet.has(a)) {
+      if (a !== action && a !== prevNonLoco && !this.locoActionSet.has(a)) {
         a.stop();
         a.setEffectiveWeight(0);
       }
@@ -1391,12 +1357,7 @@ export class BossCharacter {
 
     if (this.mixer) {
       // T-Pose Fail-Safe Guard: Ensure BOTH upper-body and lower-body hierarchies always have active weight >= 0.05
-      let fullBodyWeightSum = 0;
-      for (const action of this.actions.values()) {
-        if (action.isRunning() && action.enabled && !action.paused) {
-          fullBodyWeightSum += action.getEffectiveWeight();
-        }
-      }
+      const fullBodyWeightSum = this.getRunningFullBodyWeightSum();
 
       let upperWeightSum = fullBodyWeightSum;
       if (this.turnUpperIdleAction?.isRunning() && this.turnUpperIdleAction.enabled) {
@@ -1471,8 +1432,13 @@ export class BossCharacter {
     } else if (this.state !== 'reposition') {
       this.group.position.y = 0;
     }
-    if (this.handBone) {
+    // Single world-matrix update after mixer.update() so IK and weapon sockets read fresh transforms
+    if (this.modelScene) {
+      this.modelScene.updateMatrixWorld(true);
+    } else if (this.handBone) {
       this.handBone.updateMatrixWorld(true);
+    }
+    if (this.handBone) {
       this.weapon.leftHandGripLocator.getWorldPosition(this.ikGripScratch);
       const shouldHoldTwoHanded =
         this.currentAttack === null &&
@@ -1481,11 +1447,6 @@ export class BossCharacter {
         this.state !== 'phaseTransition' &&
         (this.isLocomotionActive || this.isRepositionActive || this.repositionCrossfadeWeight > 0.05);
       this.twoHandIK.update(delta, this.ikGripScratch, shouldHoldTwoHanded);
-    }
-    if (this.modelScene) {
-      this.modelScene.updateMatrixWorld(true);
-    } else if (this.handBone) {
-      this.handBone.updateMatrixWorld(true);
     }
     this.weapon.update(delta);
 
@@ -1569,23 +1530,64 @@ export class BossCharacter {
     this.ai.startAttack(attack);
   }
 
+  private getRunningFullBodyWeightSum(): number {
+    let sum = 0;
+    const idle = this.idleAction;
+    const fwd = this.walkForwardAction;
+    const back = this.walkBackAction;
+    const left = this.strafeLeftAction;
+    const right = this.strafeRightAction;
+    const run = this.runAction;
+    const atk = this.currentAttackAction;
+    const curr = this.currentAction;
+    const out = this.outgoingAction;
+
+    if (idle && idle.isRunning() && idle.enabled && !idle.paused) sum += idle.getEffectiveWeight();
+    if (fwd && fwd.isRunning() && fwd.enabled && !fwd.paused) sum += fwd.getEffectiveWeight();
+    if (back && back.isRunning() && back.enabled && !back.paused) sum += back.getEffectiveWeight();
+    if (left && left.isRunning() && left.enabled && !left.paused) sum += left.getEffectiveWeight();
+    if (right && right.isRunning() && right.enabled && !right.paused) sum += right.getEffectiveWeight();
+    if (run && run.isRunning() && run.enabled && !run.paused) sum += run.getEffectiveWeight();
+    if (atk && !this.locoActionSet.has(atk) && atk.isRunning() && atk.enabled && !atk.paused) {
+      sum += atk.getEffectiveWeight();
+    }
+    if (curr && curr !== atk && !this.locoActionSet.has(curr) && curr.isRunning() && curr.enabled && !curr.paused) {
+      sum += curr.getEffectiveWeight();
+    }
+    if (out && out !== atk && out !== curr && !this.locoActionSet.has(out) && out.isRunning() && out.enabled && !out.paused) {
+      sum += out.getEffectiveWeight();
+    }
+    return sum;
+  }
+
   private applyLocomotionActionWeight(
     action: THREE.AnimationAction | null,
     weight: number,
     master: number,
+    cullZeroWeight: boolean,
   ): void {
     if (!action) return;
-    if (master <= 0) {
-      action.setEffectiveWeight(0);
+    if (master <= 0 || (cullZeroWeight && weight <= 0.001)) {
+      if (action.getEffectiveWeight() !== 0) {
+        action.setEffectiveWeight(0);
+      }
       if (action.isRunning() && action !== this.currentAction) {
         action.stop();
       }
       return;
     }
     action.enabled = true;
-    action.setEffectiveTimeScale(1.0);
-    if (weight > 0.001 && !action.isRunning()) {
+    if (action.getEffectiveTimeScale() !== 1.0) {
+      action.setEffectiveTimeScale(1.0);
+    }
+    if (!action.isRunning()) {
       action.play();
+    }
+    if (cullZeroWeight) {
+      const dur = action.getClip().duration;
+      if (dur > 0) {
+        action.time = this.locomotionPhase * dur;
+      }
     }
     action.setEffectiveWeight(weight);
   }

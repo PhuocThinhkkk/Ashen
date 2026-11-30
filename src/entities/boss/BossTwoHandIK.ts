@@ -80,7 +80,7 @@ export class BossTwoHandIK {
     if (!this.leftArm || !this.leftForeArm || !this.leftHand) return;
     if (!this.leftArm.parent || !this.leftForeArm.parent) return;
 
-    this.leftArm.updateMatrixWorld(true);
+    // Parent modelScene.updateMatrixWorld(true) already updated bone world matrices this tick
     this.leftArm.getWorldPosition(this.shoulderPos);
     this.leftForeArm.getWorldPosition(this.elbowPos);
     this.leftHand.getWorldPosition(this.wristPos);
@@ -141,6 +141,7 @@ export class BossTwoHandIK {
       this.currDir.normalize();
       this.desiredDir.normalize();
       this.applyWorldRotationDelta(this.leftForeArm, this.currDir, this.desiredDir, this.gripWeight);
+      this.leftForeArm.updateMatrixWorld(true);
     }
   }
 
