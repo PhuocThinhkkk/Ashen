@@ -20,6 +20,29 @@ const DEFAULT_CONFIG: CameraConfig = {
   followLag: 0.12,
 };
 
+/**
+ * Named framing constants for lock-on and free-follow camera positioning.
+ * Lowering focus/camera height and downward pitch keeps the player fully visible above the bottom viewport edge.
+ */
+export const LOCK_ON_CAMERA_OFFSETS = Object.freeze({
+  playerFocusWeight: 0.74,   // Was 0.65 (reduces forward drift so player stays lower-center in frame)
+  targetFocusWeight: 0.26,   // Was 0.35
+  focusHeightOffset: 0.95,   // Was 1.35
+  cameraHeightOffset: -0.20, // Lowers camera elevation during lock-on relative to spherical orbit
+  pitch: 0.18,               // Was 0.28 (~10.3 deg downward instead of ~16 deg)
+  lookAtPitchBiasY: -0.05,   // Slight downward look-at bias so player stays comfortably inside bottom margin
+  baseDistance: 4.5,         // Was 4.2
+  distanceRangeScale: 0.24,  // Was 0.22
+  minDistance: 4.4,          // Was 4.0
+  yawLerpSpeed: 8.0,
+  distanceLerpSpeed: 4.0,
+  pitchLerpSpeed: 3.0,
+});
+
+const FREE_FOCUS_HEIGHT_OFFSET = 1.25;
+const MIN_CAMERA_FLOOR_HEIGHT = 0.65;
+const ARENA_CAMERA_EDGE_MARGIN = 1.2;
+
 export class SoulslikeCamera {
   public yaw = 0;
   public pitch = 0.26; // ~15 degrees down
@@ -30,6 +53,7 @@ export class SoulslikeCamera {
 
   private readonly focus = new THREE.Vector3();
   private readonly targetFocus = new THREE.Vector3();
+  private readonly lookAtTarget = new THREE.Vector3();
   private readonly currentPos = new THREE.Vector3();
   private readonly desiredPos = new THREE.Vector3();
 
@@ -91,7 +115,7 @@ export class SoulslikeCamera {
    * @returns Void; directly writes camera.position and focus vectors clamped within arena boundaries.
    */
   public snapTo(playerPos: THREE.Vector3, arenaRadius = 20.5): void {
-    this.focus.set(playerPos.x, playerPos.y + 1.25, playerPos.z);
+    this.focus.set(playerPos.x, playerPos.y + FREE_FOCUS_HEIGHT_OFFSET, playerPos.z);
     this.distance = this.config.defaultDistance;
 
     const cosPitch = Math.cos(this.pitch);
@@ -104,9 +128,9 @@ export class SoulslikeCamera {
       this.focus.y + this.distance * sinPitch,
       this.focus.z + this.distance * cosPitch * cosYaw,
     );
-    this.desiredPos.y = Math.max(this.desiredPos.y, 0.65);
+    this.desiredPos.y = Math.max(this.desiredPos.y, MIN_CAMERA_FLOOR_HEIGHT);
 
-    const maxCamR = arenaRadius - 1.2;
+    const maxCamR = arenaRadius - ARENA_CAMERA_EDGE_MARGIN;
     const rDistSq = this.desiredPos.x * this.desiredPos.x + this.desiredPos.z * this.desiredPos.z;
     if (rDistSq > maxCamR * maxCamR) {
       const rDist = Math.sqrt(rDistSq);
@@ -127,12 +151,15 @@ export class SoulslikeCamera {
    */
   public update(delta: number, playerPos: THREE.Vector3, arenaRadius = 20.5): void {
     // 1. Calculate Target Focus Point
-    if (this.isLockedOn && this.lockedTarget) {
-      // Focus between player and boss, slightly biased towards player
+    const locked = this.isLockedOn && this.lockedTarget !== null;
+    if (locked && this.lockedTarget) {
+      // Focus between player and boss, weighted towards player to keep player cleanly framed
       this.targetFocus.set(
-        playerPos.x * 0.65 + this.lockedTarget.x * 0.35,
-        playerPos.y + 1.35,
-        playerPos.z * 0.65 + this.lockedTarget.z * 0.35,
+        playerPos.x * LOCK_ON_CAMERA_OFFSETS.playerFocusWeight +
+          this.lockedTarget.x * LOCK_ON_CAMERA_OFFSETS.targetFocusWeight,
+        playerPos.y + LOCK_ON_CAMERA_OFFSETS.focusHeightOffset,
+        playerPos.z * LOCK_ON_CAMERA_OFFSETS.playerFocusWeight +
+          this.lockedTarget.z * LOCK_ON_CAMERA_OFFSETS.targetFocusWeight,
       );
 
       // Lock-on yaw tracks direction towards target
@@ -145,15 +172,27 @@ export class SoulslikeCamera {
       let diff = targetYaw - this.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * Math.min(1.0, delta * 8.0);
+      this.yaw += diff * Math.min(1.0, delta * LOCK_ON_CAMERA_OFFSETS.yawLerpSpeed);
 
       // Dynamic distance and pitch based on range
-      const targetDist = THREE.MathUtils.clamp(4.2 + dist * 0.22, 4.0, this.config.maxDistance);
-      this.distance = THREE.MathUtils.lerp(this.distance, targetDist, delta * 4.0);
-      this.pitch = THREE.MathUtils.lerp(this.pitch, 0.28, delta * 3.0);
+      const targetDist = THREE.MathUtils.clamp(
+        LOCK_ON_CAMERA_OFFSETS.baseDistance + dist * LOCK_ON_CAMERA_OFFSETS.distanceRangeScale,
+        LOCK_ON_CAMERA_OFFSETS.minDistance,
+        this.config.maxDistance,
+      );
+      this.distance = THREE.MathUtils.lerp(
+        this.distance,
+        targetDist,
+        delta * LOCK_ON_CAMERA_OFFSETS.distanceLerpSpeed,
+      );
+      this.pitch = THREE.MathUtils.lerp(
+        this.pitch,
+        LOCK_ON_CAMERA_OFFSETS.pitch,
+        delta * LOCK_ON_CAMERA_OFFSETS.pitchLerpSpeed,
+      );
     } else {
       // Free third-person follow
-      this.targetFocus.set(playerPos.x, playerPos.y + 1.25, playerPos.z);
+      this.targetFocus.set(playerPos.x, playerPos.y + FREE_FOCUS_HEIGHT_OFFSET, playerPos.z);
       this.distance = THREE.MathUtils.lerp(this.distance, this.config.defaultDistance, delta * 3.0);
     }
 
@@ -166,18 +205,19 @@ export class SoulslikeCamera {
     const sinPitch = Math.sin(this.pitch);
     const sinYaw = Math.sin(this.yaw);
     const cosYaw = Math.cos(this.yaw);
+    const heightOffset = locked ? LOCK_ON_CAMERA_OFFSETS.cameraHeightOffset : 0;
 
     this.desiredPos.set(
       this.focus.x + this.distance * cosPitch * sinYaw,
-      this.focus.y + this.distance * sinPitch,
+      this.focus.y + this.distance * sinPitch + heightOffset,
       this.focus.z + this.distance * cosPitch * cosYaw,
     );
 
     // Prevent clipping through floor
-    this.desiredPos.y = Math.max(this.desiredPos.y, 0.65);
+    this.desiredPos.y = Math.max(this.desiredPos.y, MIN_CAMERA_FLOOR_HEIGHT);
 
     // Prevent clipping outside arena boundary
-    const maxCamR = arenaRadius - 1.2;
+    const maxCamR = arenaRadius - ARENA_CAMERA_EDGE_MARGIN;
     const rDistSq = this.desiredPos.x * this.desiredPos.x + this.desiredPos.z * this.desiredPos.z;
     if (rDistSq > maxCamR * maxCamR) {
       const rDist = Math.sqrt(rDistSq);
@@ -198,7 +238,11 @@ export class SoulslikeCamera {
       this.shakeIntensity = Math.max(0, this.shakeIntensity - delta * this.shakeDecay);
     }
 
-    this.camera.lookAt(this.focus);
+    this.lookAtTarget.copy(this.focus);
+    if (locked) {
+      this.lookAtTarget.y += LOCK_ON_CAMERA_OFFSETS.lookAtPitchBiasY;
+    }
+    this.camera.lookAt(this.lookAtTarget);
   }
 
   public getForwardVector(target: THREE.Vector3): THREE.Vector3 {
