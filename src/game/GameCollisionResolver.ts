@@ -47,6 +47,15 @@ const prevBossBladeSegment: WeaponBladeSegment = {
 const _scratchToTarget = new THREE.Vector3();
 const _scratchHitPoint = new THREE.Vector3();
 const _scratchHitDir = new THREE.Vector3();
+const _scratchPlayerSegBase = new THREE.Vector3();
+const _scratchPlayerSegTip = new THREE.Vector3();
+const _noFallbackHit = Object.freeze({
+  hit: false,
+  damage: 0,
+  poiseDamage: 0,
+  isHeavy: false,
+  contactPoint: undefined as THREE.Vector3 | undefined,
+});
 
 function copyBladeSegment(dest: WeaponBladeSegment, src: WeaponBladeSegment): void {
   dest.base.copy(src.base);
@@ -100,17 +109,17 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
         player.hasHitCurrentSwing = true;
         const hitPoint = hit.contactPoint || player.getHitboxWorldPosition();
         const fwdAngle = player.group.rotation.y;
-        const hitDir = new THREE.Vector3(-Math.sin(fwdAngle), 0.25, -Math.cos(fwdAngle)).normalize();
+        _scratchHitDir.set(-Math.sin(fwdAngle), 0.25, -Math.cos(fwdAngle)).normalize();
 
         network.sendCombatHit({
           targetSessionId: opponentSessionId,
           damage: hit.damage,
           isHeavy: hit.isHeavy,
           hitPoint: { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z },
-          hitDir: { x: hitDir.x, y: hitDir.y, z: hitDir.z },
+          hitDir: { x: _scratchHitDir.x, y: _scratchHitDir.y, z: _scratchHitDir.z },
         });
 
-        vfx.spawnBloodBurst(hitPoint, hitDir, hit.isHeavy);
+        vfx.spawnBloodBurst(hitPoint, _scratchHitDir, hit.isHeavy);
         audio.hitConfirm(hit.isHeavy);
         audio.damageTaken(hit.isHeavy, true);
 
@@ -135,7 +144,7 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
     !player.hasHitCurrentSwing &&
     boss.state !== 'dead'
   ) {
-    const currBlade = player.getWeaponBladeSegment();
+    const currBlade = player.getWeaponBladeSegment(_scratchPlayerSegBase, _scratchPlayerSegTip);
     const bossCapsule = boss.getBodyCapsule();
     const swept = WeaponCollisionSystem.testSweptBladeToBody(
       currBlade,
@@ -155,7 +164,7 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
           boss.radius,
           false,
         )
-      : { hit: false, damage: 0, poiseDamage: 0, isHeavy: false, contactPoint: undefined };
+      : _noFallbackHit;
 
     const didHit = swept.hit || fallbackHit.hit;
     const hitDamage = player.currentAttack.damage;
@@ -337,12 +346,16 @@ export function resolveGroundSlamAoe(
   const screenPos = projectToScreen(player.group.position, 1.2);
   hud.spawnDamageNumber(dmg, screenPos.x, screenPos.y, true);
 
-  const hitPoint = player.group.position.clone().add(new THREE.Vector3(0, 0.8, 0));
-  const hitDir = new THREE.Vector3(dx, 0.5, dz);
-  if (hitDir.lengthSq() < 1e-4) hitDir.set(0, 0.5, 1);
-  hitDir.normalize();
+  _scratchHitPoint.set(
+    player.group.position.x,
+    player.group.position.y + 0.8,
+    player.group.position.z,
+  );
+  _scratchHitDir.set(dx, 0.5, dz);
+  if (_scratchHitDir.lengthSq() < 1e-4) _scratchHitDir.set(0, 0.5, 1);
+  _scratchHitDir.normalize();
 
-  vfx.spawnBloodBurst(hitPoint, hitDir, true);
+  vfx.spawnBloodBurst(_scratchHitPoint, _scratchHitDir, true);
   profiler.markCombatEvent('BOSS_GROUND_SLAM_HIT', { damage: dmg, dist: horizDist });
 
   audio.hitConfirm(true);

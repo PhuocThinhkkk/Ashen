@@ -3,6 +3,8 @@ import { DODGE_CONFIG } from '../../combat/KinematicData';
 import type { CombatInputs } from '../../core/types';
 import type { PlayerCharacter } from '../PlayerCharacter';
 
+const _dodgeFlashColor = new THREE.Color(0xff4433);
+
 export class PlayerDodgeHandler {
   public static startDodge(
     player: PlayerCharacter,
@@ -13,6 +15,7 @@ export class PlayerDodgeHandler {
     player.state = 'dodge';
     player.dodgeTimer = 0;
     player.isInvulnerable = false;
+    player.isIFrameVisualActive = false;
     player.stamina = Math.max(0, player.stamina - player.dodgeConfig.staminaCost);
     player.staminaRegenDelay = 1.0;
 
@@ -72,7 +75,6 @@ export class PlayerDodgeHandler {
 
   public static setDodgeIFrameVisual(modelScene: THREE.Group | null, active: boolean): void {
     if (!modelScene) return;
-    const flashColor = new THREE.Color(0xff4433);
     modelScene.traverse((obj) => {
       if (
         obj.name.toLowerCase().includes('sword') ||
@@ -86,7 +88,7 @@ export class PlayerDodgeHandler {
         for (const mat of mats) {
           if (mat instanceof THREE.MeshStandardMaterial) {
             if (active) {
-              mat.emissive.copy(flashColor);
+              mat.emissive.copy(_dodgeFlashColor);
               mat.emissiveIntensity = 0.65;
             } else {
               mat.emissive.setHex(0x000000);
@@ -96,6 +98,16 @@ export class PlayerDodgeHandler {
         }
       }
     });
+  }
+
+  private static syncDodgeIFrameVisual(
+    player: PlayerCharacter,
+    modelScene: THREE.Group | null,
+    active: boolean,
+  ): void {
+    if (player.isIFrameVisualActive === active) return;
+    player.isIFrameVisualActive = active;
+    PlayerDodgeHandler.setDodgeIFrameVisual(modelScene, active);
   }
 
   /**
@@ -129,7 +141,7 @@ export class PlayerDodgeHandler {
     if (player.dodgeTimer < startupDuration) {
       // 1. Startup / Delay (Windup dive anticipation)
       player.isInvulnerable = false;
-      PlayerDodgeHandler.setDodgeIFrameVisual(modelScene, false);
+      PlayerDodgeHandler.syncDodgeIFrameVisual(player, modelScene, false);
 
       const progress = Math.min(1.0, player.dodgeTimer / startupDuration);
       const frame = startupStartFrame + progress * (startupEndFrame - startupStartFrame);
@@ -140,7 +152,7 @@ export class PlayerDodgeHandler {
     } else if (player.dodgeTimer < IFRAME_END) {
       // 2. Active I-Frames (Core invulnerability)
       player.isInvulnerable = true;
-      PlayerDodgeHandler.setDodgeIFrameVisual(modelScene, true);
+      PlayerDodgeHandler.syncDodgeIFrameVisual(player, modelScene, true);
 
       const progress = Math.min(1.0, (player.dodgeTimer - startupDuration) / iframeDuration);
       const frame = iframeStartFrame + progress * (iframeEndFrame - iframeStartFrame);
@@ -151,7 +163,7 @@ export class PlayerDodgeHandler {
     } else if (player.dodgeTimer < TOTAL_DURATION) {
       // 3. Recovery (Landing and standing up)
       player.isInvulnerable = false;
-      PlayerDodgeHandler.setDodgeIFrameVisual(modelScene, false);
+      PlayerDodgeHandler.syncDodgeIFrameVisual(player, modelScene, false);
 
       const progress = Math.min(1.0, (player.dodgeTimer - IFRAME_END) / recoveryDuration);
       const frame = recoveryStartFrame + progress * (recoveryEndFrame - recoveryStartFrame);
@@ -163,7 +175,7 @@ export class PlayerDodgeHandler {
       // 4. Roll Complete
       player.state = 'idle';
       player.isInvulnerable = false;
-      PlayerDodgeHandler.setDodgeIFrameVisual(modelScene, false);
+      PlayerDodgeHandler.syncDodgeIFrameVisual(player, modelScene, false);
       if (player.upperBodyAction) player.upperBodyAction.paused = false;
       if (player.lowerBodyAction) player.lowerBodyAction.paused = false;
       const fullAction = player.actions.get('dodge');

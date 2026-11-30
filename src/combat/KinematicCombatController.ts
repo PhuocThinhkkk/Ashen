@@ -10,6 +10,7 @@ import { BOSS_CONFIG } from '../entities/boss/BossAI';
 
 const _kcForwardScratch = new THREE.Vector3();
 const _kcFallbackRootMotion = new THREE.Vector3();
+const _kcTriggerPosScratch = new THREE.Vector3();
 
 export interface KinematicEventCallbacks {
   onFootDust?: (pos: THREE.Vector3, count: number) => void;
@@ -513,10 +514,9 @@ export class KinematicCombatController {
           for (const boneName of ldf.bones) {
             const bone = this.getBoneByName(boneName);
             if (bone) {
-              const pos = new THREE.Vector3();
-              bone.getWorldPosition(pos);
-              pos.y = 0; // Dust at ground plane
-              this.callbacks.onFootDust?.(pos, 12);
+              bone.getWorldPosition(_kcTriggerPosScratch);
+              _kcTriggerPosScratch.y = 0; // Dust at ground plane
+              this.callbacks.onFootDust?.(_kcTriggerPosScratch, 12);
             }
           }
         }
@@ -524,16 +524,14 @@ export class KinematicCombatController {
     } else if (landedThisFrame && !this.firedTriggers.has('vfx_dust_airborne_landing')) {
       this.firedTriggers.add('vfx_dust_airborne_landing');
       if (this.leftFootBone) {
-        const p = new THREE.Vector3();
-        this.leftFootBone.getWorldPosition(p);
-        p.y = 0;
-        this.callbacks.onFootDust?.(p, 10);
+        this.leftFootBone.getWorldPosition(_kcTriggerPosScratch);
+        _kcTriggerPosScratch.y = 0;
+        this.callbacks.onFootDust?.(_kcTriggerPosScratch, 10);
       }
       if (this.rightFootBone) {
-        const p = new THREE.Vector3();
-        this.rightFootBone.getWorldPosition(p);
-        p.y = 0;
-        this.callbacks.onFootDust?.(p, 10);
+        this.rightFootBone.getWorldPosition(_kcTriggerPosScratch);
+        _kcTriggerPosScratch.y = 0;
+        this.callbacks.onFootDust?.(_kcTriggerPosScratch, 10);
       }
     }
 
@@ -544,10 +542,9 @@ export class KinematicCombatController {
         this.firedTriggers.add(key);
         const bone = this.getBoneByName(cfg.vfx.peakSparksBone || 'mixamorig:RightHand') || this.rightHandBone;
         if (bone) {
-          const pos = new THREE.Vector3();
-          bone.getWorldPosition(pos);
+          bone.getWorldPosition(_kcTriggerPosScratch);
           const isHeavy = cfg.hitbox?.peakVelocityMs ? cfg.hitbox.peakVelocityMs > 12.0 : false;
-          this.callbacks.onPeakSparks?.(pos, cfg.vfx.peakSparksCount ?? 20, isHeavy);
+          this.callbacks.onPeakSparks?.(_kcTriggerPosScratch, cfg.vfx.peakSparksCount ?? 20, isHeavy);
         }
       }
     }
@@ -589,12 +586,13 @@ export class KinematicCombatController {
         this.callbacks.onPeakImpact?.(cfg.audio.peakImpactHeavy ?? false);
 
         if (cfg.id === 'attack_jump') {
-          const slamPos = new THREE.Vector3();
           if (this.rightHandBone) {
-            this.rightHandBone.getWorldPosition(slamPos);
+            this.rightHandBone.getWorldPosition(_kcTriggerPosScratch);
+          } else {
+            _kcTriggerPosScratch.set(0, 0, 0);
           }
-          slamPos.y = 0;
-          this.callbacks.onGroundSlam?.(slamPos);
+          _kcTriggerPosScratch.y = 0;
+          this.callbacks.onGroundSlam?.(_kcTriggerPosScratch);
         }
       }
     }

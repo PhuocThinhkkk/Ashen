@@ -30,6 +30,11 @@ interface CompositeSparkBurst {
  * Layer 1: Directional incandescent needle sparks (StretchedBillBoard + drag + gravity)
  * Layer 2: Lingering dark fantasy embers (BillBoard + thermal drift + cool-down fade)
  */
+const _sparkOrigScratch = new THREE.Vector3();
+const _sparkDirScratch = new THREE.Vector3();
+const _sparkForwardZ = new THREE.Vector3(0, 0, 1);
+const _sparkQuatScratch = new THREE.Quaternion();
+
 export class SparkBurstVFX {
   private pool: CompositeSparkBurst[] = [];
   private readonly poolSize = 8;
@@ -179,23 +184,25 @@ export class SparkBurstVFX {
     const burst = this.pool[this.currentIndex];
     this.currentIndex = (this.currentIndex + 1) % this.poolSize;
 
-    const orig = origin instanceof THREE.Vector3 ? origin : new THREE.Vector3(origin.x, origin.y, origin.z);
-    const dir = direction instanceof THREE.Vector3 ? direction : new THREE.Vector3(direction.x, direction.y, direction.z);
-
-    const forwardZ = new THREE.Vector3(0, 0, 1);
-    const targetDir = dir.clone().normalize();
-    const quat = new THREE.Quaternion().setFromUnitVectors(forwardZ, targetDir);
+    _sparkOrigScratch.set(origin.x, origin.y, origin.z);
+    _sparkDirScratch.set(direction.x, direction.y, direction.z);
+    if (_sparkDirScratch.lengthSq() > 1e-6) {
+      _sparkDirScratch.normalize();
+    } else {
+      _sparkDirScratch.set(0, 1, 0);
+    }
+    _sparkQuatScratch.setFromUnitVectors(_sparkForwardZ, _sparkDirScratch);
     const scale = isHeavy ? 1.4 : 1.0;
 
     // 1. Sparks
-    burst.sparkPs.emitter.position.copy(orig);
-    burst.sparkPs.emitter.quaternion.copy(quat);
+    burst.sparkPs.emitter.position.copy(_sparkOrigScratch);
+    burst.sparkPs.emitter.quaternion.copy(_sparkQuatScratch);
     burst.sparkPs.emitter.scale.set(scale, scale, scale);
     burst.sparkPs.emitter.updateMatrixWorld(true);
     burst.sparkPs.restart();
 
     // 2. Embers
-    burst.emberPs.emitter.position.copy(orig);
+    burst.emberPs.emitter.position.copy(_sparkOrigScratch);
     burst.emberPs.emitter.scale.set(scale, scale, scale);
     burst.emberPs.emitter.updateMatrixWorld(true);
     burst.emberPs.restart();

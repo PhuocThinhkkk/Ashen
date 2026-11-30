@@ -1,5 +1,17 @@
 import * as THREE from 'three';
 
+const _groupWorldQuat = new THREE.Quaternion();
+const _hipsWorldQuat = new THREE.Quaternion();
+const _hipsRelQuat = new THREE.Quaternion();
+const _hipsFwdLocal = new THREE.Vector3();
+const _wantFwdWorld = new THREE.Vector3();
+const _yawCorrWorld = new THREE.Quaternion();
+const _corrInParent = new THREE.Quaternion();
+const _charRightWorld = new THREE.Vector3();
+const _parentWorldQuat = new THREE.Quaternion();
+const _axisInParent = new THREE.Vector3();
+const _tiltQuat = new THREE.Quaternion();
+
 /**
  * Calculates and applies procedural target-lock downward pitch tilt across spine bones.
  * Must run AFTER mixer.update() in late-update so AnimationMixer does not overwrite it.
@@ -46,25 +58,23 @@ export function updateSpinePitchTilt(
   if (compensateLowerBodyYaw && spineBones.length > 0 && spineBones[0].parent && modelScene?.parent) {
     const groupObj = modelScene.parent;
     groupObj.updateMatrixWorld(true);
-    const groupWorldQuat = new THREE.Quaternion();
-    groupObj.getWorldQuaternion(groupWorldQuat);
+    groupObj.getWorldQuaternion(_groupWorldQuat);
 
     const hips = spineBones[0].parent;
     hips.updateMatrixWorld(true);
-    const hipsWorldQuat = new THREE.Quaternion();
-    hips.getWorldQuaternion(hipsWorldQuat);
+    hips.getWorldQuaternion(_hipsWorldQuat);
 
     // Mixamo rig local forward is +Z (rotated PI on modelScene to face world -Z)
-    const hipsRelQuat = groupWorldQuat.clone().invert().multiply(hipsWorldQuat);
-    const hipsFwdLocal = new THREE.Vector3(0, 0, 1).applyQuaternion(hipsRelQuat);
-    hipsFwdLocal.y = 0;
-    if (hipsFwdLocal.lengthSq() > 1e-6) {
-      hipsFwdLocal.normalize();
-      const hipsFwdWorld = hipsFwdLocal.applyQuaternion(groupWorldQuat).normalize();
-      const wantFwdWorld = new THREE.Vector3(0, 0, -1).applyQuaternion(groupWorldQuat).normalize();
-      const yawCorrWorld = new THREE.Quaternion().setFromUnitVectors(hipsFwdWorld, wantFwdWorld);
-      const corrInParent = hipsWorldQuat.clone().invert().multiply(yawCorrWorld).multiply(hipsWorldQuat);
-      spineBones[0].quaternion.premultiply(corrInParent);
+    _hipsRelQuat.copy(_groupWorldQuat).invert().multiply(_hipsWorldQuat);
+    _hipsFwdLocal.set(0, 0, 1).applyQuaternion(_hipsRelQuat);
+    _hipsFwdLocal.y = 0;
+    if (_hipsFwdLocal.lengthSq() > 1e-6) {
+      _hipsFwdLocal.normalize();
+      _hipsFwdLocal.applyQuaternion(_groupWorldQuat).normalize();
+      _wantFwdWorld.set(0, 0, -1).applyQuaternion(_groupWorldQuat).normalize();
+      _yawCorrWorld.setFromUnitVectors(_hipsFwdLocal, _wantFwdWorld);
+      _corrInParent.copy(_hipsWorldQuat).invert().multiply(_yawCorrWorld).multiply(_hipsWorldQuat);
+      spineBones[0].quaternion.premultiply(_corrInParent);
       spineBones[0].updateMatrixWorld(true);
     }
   }
@@ -72,28 +82,24 @@ export function updateSpinePitchTilt(
   // Distribute pitch forward around character right axis in each spine bone's parent frame
   if (newTilt > 0 && spineBones.length > 0) {
     const anglePerBone = newTilt / spineBones.length;
-    const charRightWorld = new THREE.Vector3(1, 0, 0);
+    _charRightWorld.set(1, 0, 0);
     if (modelScene?.parent) {
       modelScene.parent.updateMatrixWorld(true);
-      const groupWorldQuat = new THREE.Quaternion();
-      modelScene.parent.getWorldQuaternion(groupWorldQuat);
-      charRightWorld.applyQuaternion(groupWorldQuat).normalize();
+      modelScene.parent.getWorldQuaternion(_groupWorldQuat);
+      _charRightWorld.applyQuaternion(_groupWorldQuat).normalize();
     }
 
-    const parentWorldQuat = new THREE.Quaternion();
-    const axisInParent = new THREE.Vector3();
-    const tiltQuat = new THREE.Quaternion();
-
-    for (const bone of spineBones) {
+    for (let i = 0; i < spineBones.length; i++) {
+      const bone = spineBones[i];
       if (bone.parent) {
         bone.parent.updateMatrixWorld(true);
-        bone.parent.getWorldQuaternion(parentWorldQuat);
-        axisInParent.copy(charRightWorld).applyQuaternion(parentWorldQuat.invert()).normalize();
+        bone.parent.getWorldQuaternion(_parentWorldQuat);
+        _axisInParent.copy(_charRightWorld).applyQuaternion(_parentWorldQuat.invert()).normalize();
       } else {
-        axisInParent.copy(charRightWorld);
+        _axisInParent.copy(_charRightWorld);
       }
-      tiltQuat.setFromAxisAngle(axisInParent, -anglePerBone);
-      bone.quaternion.premultiply(tiltQuat);
+      _tiltQuat.setFromAxisAngle(_axisInParent, -anglePerBone);
+      bone.quaternion.premultiply(_tiltQuat);
       bone.updateMatrixWorld(true);
     }
     if (modelScene) {

@@ -17,7 +17,7 @@ import { UnifiedSettingsModal } from '../ui/UnifiedSettingsModal';
 import { MobileDeviceController } from '../ui/MobileDeviceController';
 import { NetworkManager } from '../network/NetworkManager';
 import { RemotePlayerProxy } from '../network/RemotePlayerProxy';
-import { resolveCombatCollisions, resolveGroundSlamAoe } from './GameCollisionResolver';
+import { resolveCombatCollisions, resolveGroundSlamAoe, type CollisionResolverContext } from './GameCollisionResolver';
 import { CombatHitboxDebugOverlay } from '../combat/CombatHitboxDebugOverlay';
 import { installGameTestHooks } from './GameTestHooks';
 import { GameMultiplayerHandler } from './GameMultiplayerHandler';
@@ -121,6 +121,7 @@ export class Game {
   private prevBossState = 'idle';
   private prevBossIsPhase2 = false;
   private currentMusicTrackId = '';
+  private readonly collisionContext: CollisionResolverContext;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
@@ -171,6 +172,25 @@ export class Game {
       onRestart: () => this.resetRun(),
     });
     this.multiplayerHandler = new GameMultiplayerHandler(this);
+
+    this.collisionContext = {
+      player: this.player,
+      boss: this.boss,
+      remotePlayer: this.remotePlayer,
+      isMultiplayerDuel: this.isMultiplayerDuel,
+      opponentSessionId: this.opponentSessionId,
+      network: this.network,
+      vfx: this.vfx,
+      audio: this.audio,
+      hud: this.hud,
+      cameraRig: this.cameraRig,
+      settingsManager: this.settingsManager,
+      profiler: this.profiler,
+      projectToScreen: (p, offset) => this.projectToScreen(p, offset),
+      setHitstop: (time) => {
+        this.hitstopTimer = time;
+      },
+    };
 
     const potionHudEl = document.querySelector<HTMLElement>('#potion-hud');
     if (potionHudEl) {
@@ -351,6 +371,13 @@ export class Game {
       this.handleBossRoarKnockback(dirX, dirZ, force, dist);
   }
 
+  private syncCollisionContext(): CollisionResolverContext {
+    this.collisionContext.remotePlayer = this.remotePlayer;
+    this.collisionContext.isMultiplayerDuel = this.isMultiplayerDuel;
+    this.collisionContext.opponentSessionId = this.opponentSessionId;
+    return this.collisionContext;
+  }
+
   private handleBossGroundSlam(x: number, y: number, z: number): void {
     this.scratchSignalPos.set(x, y, z);
     this.profiler.markCombatEvent('BOSS_GROUND_SLAM', { x, z });
@@ -359,27 +386,7 @@ export class Game {
     }
     this.hitstopTimer = BOSS_ATTACK_CONFIG.jump.slamHitstopSec;
     this.hitboxDebugOverlay.triggerGroundSlamFlash(this.scratchSignalPos);
-    resolveGroundSlamAoe(
-      {
-        player: this.player,
-        boss: this.boss,
-        remotePlayer: this.remotePlayer,
-        isMultiplayerDuel: this.isMultiplayerDuel,
-        opponentSessionId: this.opponentSessionId,
-        network: this.network,
-        vfx: this.vfx,
-        audio: this.audio,
-        hud: this.hud,
-        cameraRig: this.cameraRig,
-        settingsManager: this.settingsManager,
-        profiler: this.profiler,
-        projectToScreen: (p, offset) => this.projectToScreen(p, offset),
-        setHitstop: (time) => {
-          this.hitstopTimer = time;
-        },
-      },
-      this.scratchSignalPos,
-    );
+    resolveGroundSlamAoe(this.syncCollisionContext(), this.scratchSignalPos);
   }
 
   private handleBossRoarShockwave(x: number, _y: number, z: number): void {
@@ -665,24 +672,7 @@ export class Game {
   }
 
   private resolveCombatCollisions(): void {
-    resolveCombatCollisions({
-      player: this.player,
-      boss: this.boss,
-      remotePlayer: this.remotePlayer,
-      isMultiplayerDuel: this.isMultiplayerDuel,
-      opponentSessionId: this.opponentSessionId,
-      network: this.network,
-      vfx: this.vfx,
-      audio: this.audio,
-      hud: this.hud,
-      cameraRig: this.cameraRig,
-      settingsManager: this.settingsManager,
-      profiler: this.profiler,
-      projectToScreen: (pos, offset) => this.projectToScreen(pos, offset),
-      setHitstop: (time) => {
-        this.hitstopTimer = time;
-      },
-    });
+    resolveCombatCollisions(this.syncCollisionContext());
   }
 
   private updateAudioTriggers(): void {

@@ -3,6 +3,8 @@ import { PLAYER_ATTACKS, type AttackDefinition } from '../../combat/FrameCombat'
 import type { CombatInputs } from '../../core/types';
 import type { PlayerCharacter } from '../PlayerCharacter';
 
+const _playerCombatFwd = new THREE.Vector3();
+
 export class PlayerCombat {
   public static startAttack(player: PlayerCharacter, attack: AttackDefinition, comboStep: number): void {
     player.state = 'attack';
@@ -113,15 +115,15 @@ export class PlayerCombat {
         player.group.rotation.y += diff * Math.min(1.0, delta * 8.0);
       }
       const step = (delta / startup) * forwardImpulse * 0.2;
-      const fwd = new THREE.Vector3(-Math.sin(player.group.rotation.y), 0, -Math.cos(player.group.rotation.y));
-      player.group.position.addScaledVector(fwd, step);
+      _playerCombatFwd.set(-Math.sin(player.group.rotation.y), 0, -Math.cos(player.group.rotation.y));
+      player.group.position.addScaledVector(_playerCombatFwd, step);
     } else if (player.attackTimer < startup + active) {
       if (player.attackPhase !== 'active') {
         player.attackPhase = 'active';
       }
       const step = (delta / active) * forwardImpulse * 0.8;
-      const fwd = new THREE.Vector3(-Math.sin(player.group.rotation.y), 0, -Math.cos(player.group.rotation.y));
-      player.group.position.addScaledVector(fwd, step);
+      _playerCombatFwd.set(-Math.sin(player.group.rotation.y), 0, -Math.cos(player.group.rotation.y));
+      player.group.position.addScaledVector(_playerCombatFwd, step);
     } else if (player.attackTimer < startup + active + recovery) {
       player.attackPhase = 'recovery';
     } else {

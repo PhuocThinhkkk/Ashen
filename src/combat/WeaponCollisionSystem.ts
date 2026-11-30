@@ -18,6 +18,20 @@ export interface WeaponCollisionResult {
   contactPoint?: THREE.Vector3;
 }
 
+const _d1 = new THREE.Vector3();
+const _d2 = new THREE.Vector3();
+const _r = new THREE.Vector3();
+const _defaultClosest1 = new THREE.Vector3();
+const _defaultClosest2 = new THREE.Vector3();
+const _bodyBottom = new THREE.Vector3();
+const _bodyTop = new THREE.Vector3();
+const _c1 = new THREE.Vector3();
+const _c2 = new THREE.Vector3();
+const _bestContact = new THREE.Vector3();
+const _sphereContact = new THREE.Vector3();
+const _sweptResult: WeaponCollisionResult = { hit: false, distance: 0, contactPoint: _bestContact };
+const _sphereResult: WeaponCollisionResult = { hit: false, distance: 0, contactPoint: _sphereContact };
+
 export class WeaponCollisionSystem {
   private static readonly EPSILON = 1e-6;
 
@@ -32,16 +46,16 @@ export class WeaponCollisionSystem {
     q1: THREE.Vector3,
     p2: THREE.Vector3,
     q2: THREE.Vector3,
-    outClosest1 = new THREE.Vector3(),
-    outClosest2 = new THREE.Vector3(),
+    outClosest1: THREE.Vector3 = _defaultClosest1,
+    outClosest2: THREE.Vector3 = _defaultClosest2,
   ): number {
-    const d1 = new THREE.Vector3().subVectors(q1, p1);
-    const d2 = new THREE.Vector3().subVectors(q2, p2);
-    const r = new THREE.Vector3().subVectors(p1, p2);
+    _d1.subVectors(q1, p1);
+    _d2.subVectors(q2, p2);
+    _r.subVectors(p1, p2);
 
-    const a = d1.dot(d1);
-    const e = d2.dot(d2);
-    const f = d2.dot(r);
+    const a = _d1.dot(_d1);
+    const e = _d2.dot(_d2);
+    const f = _d2.dot(_r);
 
     let s = 0;
     let t = 0;
@@ -56,12 +70,12 @@ export class WeaponCollisionSystem {
       s = 0;
       t = THREE.MathUtils.clamp(f / e, 0, 1);
     } else {
-      const c = d1.dot(r);
+      const c = _d1.dot(_r);
       if (e <= this.EPSILON) {
         t = 0;
         s = THREE.MathUtils.clamp(-c / a, 0, 1);
       } else {
-        const b = d1.dot(d2);
+        const b = _d1.dot(_d2);
         const denom = a * e - b * b;
 
         if (denom !== 0) {
@@ -82,8 +96,8 @@ export class WeaponCollisionSystem {
       }
     }
 
-    outClosest1.copy(p1).addScaledVector(d1, s);
-    outClosest2.copy(p2).addScaledVector(d2, t);
+    outClosest1.copy(p1).addScaledVector(_d1, s);
+    outClosest2.copy(p2).addScaledVector(_d2, t);
     return outClosest1.distanceTo(outClosest2);
   }
 
@@ -99,12 +113,12 @@ export class WeaponCollisionSystem {
     target: BodyCapsule,
   ): WeaponCollisionResult {
     // Target vertical spine segment
-    const bodyBottom = new THREE.Vector3(
+    _bodyBottom.set(
       target.position.x,
       target.position.y + target.radius,
       target.position.z,
     );
-    const bodyTop = new THREE.Vector3(
+    _bodyTop.set(
       target.position.x,
       target.position.y + Math.max(target.radius, target.height - target.radius),
       target.position.z,
@@ -112,22 +126,22 @@ export class WeaponCollisionSystem {
 
     const hitThreshold = currBlade.radius + target.radius;
 
-    const c1 = new THREE.Vector3();
-    const c2 = new THREE.Vector3();
-
     // 1. Current frame segment test
     let minDist = this.distSegmentToSegment(
       currBlade.base,
       currBlade.tip,
-      bodyBottom,
-      bodyTop,
-      c1,
-      c2,
+      _bodyBottom,
+      _bodyTop,
+      _c1,
+      _c2,
     );
-    const bestContact = c2.clone();
+    _bestContact.copy(_c2);
 
     if (minDist <= hitThreshold) {
-      return { hit: true, distance: minDist, contactPoint: bestContact };
+      _sweptResult.hit = true;
+      _sweptResult.distance = minDist;
+      _sweptResult.contactPoint = _bestContact;
+      return _sweptResult;
     }
 
     // 2. Continuous Swept Test (against previous frame if available)
@@ -136,72 +150,87 @@ export class WeaponCollisionSystem {
       const dPrev = this.distSegmentToSegment(
         prevBlade.base,
         prevBlade.tip,
-        bodyBottom,
-        bodyTop,
-        c1,
-        c2,
+        _bodyBottom,
+        _bodyTop,
+        _c1,
+        _c2,
       );
       if (dPrev < minDist) {
         minDist = dPrev;
-        bestContact.copy(c2);
+        _bestContact.copy(_c2);
       }
       if (dPrev <= hitThreshold) {
-        return { hit: true, distance: dPrev, contactPoint: bestContact };
+        _sweptResult.hit = true;
+        _sweptResult.distance = dPrev;
+        _sweptResult.contactPoint = _bestContact;
+        return _sweptResult;
       }
 
       // Test B: Blade tip swept trajectory
       const dTip = this.distSegmentToSegment(
         prevBlade.tip,
         currBlade.tip,
-        bodyBottom,
-        bodyTop,
-        c1,
-        c2,
+        _bodyBottom,
+        _bodyTop,
+        _c1,
+        _c2,
       );
       if (dTip < minDist) {
         minDist = dTip;
-        bestContact.copy(c2);
+        _bestContact.copy(_c2);
       }
       if (dTip <= hitThreshold) {
-        return { hit: true, distance: dTip, contactPoint: bestContact };
+        _sweptResult.hit = true;
+        _sweptResult.distance = dTip;
+        _sweptResult.contactPoint = _bestContact;
+        return _sweptResult;
       }
 
       // Test C: Blade diagonal 1 (prev base -> curr tip)
       const dDiag1 = this.distSegmentToSegment(
         prevBlade.base,
         currBlade.tip,
-        bodyBottom,
-        bodyTop,
-        c1,
-        c2,
+        _bodyBottom,
+        _bodyTop,
+        _c1,
+        _c2,
       );
       if (dDiag1 < minDist) {
         minDist = dDiag1;
-        bestContact.copy(c2);
+        _bestContact.copy(_c2);
       }
       if (dDiag1 <= hitThreshold) {
-        return { hit: true, distance: dDiag1, contactPoint: bestContact };
+        _sweptResult.hit = true;
+        _sweptResult.distance = dDiag1;
+        _sweptResult.contactPoint = _bestContact;
+        return _sweptResult;
       }
 
       // Test D: Blade diagonal 2 (curr base -> prev tip)
       const dDiag2 = this.distSegmentToSegment(
         currBlade.base,
         prevBlade.tip,
-        bodyBottom,
-        bodyTop,
-        c1,
-        c2,
+        _bodyBottom,
+        _bodyTop,
+        _c1,
+        _c2,
       );
       if (dDiag2 < minDist) {
         minDist = dDiag2;
-        bestContact.copy(c2);
+        _bestContact.copy(_c2);
       }
       if (dDiag2 <= hitThreshold) {
-        return { hit: true, distance: dDiag2, contactPoint: bestContact };
+        _sweptResult.hit = true;
+        _sweptResult.distance = dDiag2;
+        _sweptResult.contactPoint = _bestContact;
+        return _sweptResult;
       }
     }
 
-    return { hit: minDist <= hitThreshold, distance: minDist, contactPoint: bestContact };
+    _sweptResult.hit = minDist <= hitThreshold;
+    _sweptResult.distance = minDist;
+    _sweptResult.contactPoint = _bestContact;
+    return _sweptResult;
   }
 
   /**
@@ -212,28 +241,25 @@ export class WeaponCollisionSystem {
     sphereRadius: number,
     target: BodyCapsule,
   ): WeaponCollisionResult {
-    const bodyBottom = new THREE.Vector3(
+    _bodyBottom.set(
       target.position.x,
       target.position.y + target.radius,
       target.position.z,
     );
-    const bodyTop = new THREE.Vector3(
+    _bodyTop.set(
       target.position.x,
       target.position.y + Math.max(target.radius, target.height - target.radius),
       target.position.z,
     );
 
-    const c1 = new THREE.Vector3();
-    const c2 = new THREE.Vector3();
-
     // Treat sphere as zero-length segment at spherePos
-    const dist = this.distSegmentToSegment(spherePos, spherePos, bodyBottom, bodyTop, c1, c2);
+    const dist = this.distSegmentToSegment(spherePos, spherePos, _bodyBottom, _bodyTop, _c1, _c2);
     const hitThreshold = sphereRadius + target.radius;
 
-    return {
-      hit: dist <= hitThreshold,
-      distance: dist,
-      contactPoint: c2.clone(),
-    };
+    _sphereContact.copy(_c2);
+    _sphereResult.hit = dist <= hitThreshold;
+    _sphereResult.distance = dist;
+    _sphereResult.contactPoint = _sphereContact;
+    return _sphereResult;
   }
 }

@@ -33,6 +33,9 @@ import { BOSS_BLADE_TRAIL_CONFIG } from '../config/bossAttackConfig';
 const _trailWorldPos = new THREE.Vector3();
 const _trailWorldQuat = new THREE.Quaternion();
 const _trailWorldRot = new THREE.Euler();
+const _slashFwdScratch = new THREE.Vector3();
+const _slashOriginScratch = new THREE.Vector3();
+const _slashRotScratch = new THREE.Euler();
 const _prewarmOffscreen = new THREE.Vector3(0, -9999, 0);
 const _prewarmDir = new THREE.Vector3(0, 1, 0);
 
@@ -315,33 +318,32 @@ export class VFXSystem {
   ): void {
     if (!SettingsManager.getInstance().data.vfx.slashArcs) return;
 
-    const fwd = new THREE.Vector3(-Math.sin(rotationY), 0, -Math.cos(rotationY));
-    const origin = characterPos
-      .clone()
-      .add(new THREE.Vector3(0, isBoss ? 1.4 : 1.0, 0))
-      .addScaledVector(fwd, isBoss ? 1.1 : 0.6);
+    _slashFwdScratch.set(-Math.sin(rotationY), 0, -Math.cos(rotationY));
+    _slashOriginScratch
+      .copy(characterPos)
+      .addScaledVector(_slashFwdScratch, isBoss ? 1.1 : 0.6);
+    _slashOriginScratch.y += isBoss ? 1.4 : 1.0;
 
     const colorHex = isBoss ? 0xff4411 : (isHeavy ? 0xff1a1a : 0xffe066);
     let scale = isBoss ? 1.9 : 1.2;
     let duration = isHeavy ? 0.24 : 0.18;
     const expansion = isHeavy ? 0.32 : 0.22;
 
-    const rot = new THREE.Euler(0, rotationY, 0);
-
     const nameLower = attackName.toLowerCase();
     if (nameLower.includes('heavy') || nameLower.includes('downward') || nameLower.includes('jump')) {
-      rot.set(0.3, rotationY, Math.PI * 0.45);
+      _slashRotScratch.set(0.3, rotationY, Math.PI * 0.45);
       scale *= 1.25;
     } else if (nameLower.includes('360') || nameLower.includes('spin') || nameLower.includes('maelstrom')) {
+      _slashRotScratch.set(0, rotationY, 0);
       scale *= 1.45;
       duration = 0.28;
     } else if (nameLower.includes('light2') || nameLower.includes('combo')) {
-      rot.set(-0.25, rotationY, -Math.PI * 0.18);
+      _slashRotScratch.set(-0.25, rotationY, -Math.PI * 0.18);
     } else {
-      rot.set(0.08, rotationY, -0.05);
+      _slashRotScratch.set(0.08, rotationY, -0.05);
     }
 
-    this.spawnSlashArc(origin, rot, scale, colorHex, duration, expansion, 2.6);
+    this.spawnSlashArc(_slashOriginScratch, _slashRotScratch, scale, colorHex, duration, expansion, 2.6);
   }
 
   public beginBladeTrail(

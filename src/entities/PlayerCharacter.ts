@@ -25,6 +25,11 @@ import { PlayerCombat } from './player/PlayerCombat';
 import { PlayerLocomotion } from './player/PlayerLocomotion';
 import { PlayerDualLayerAnimator } from './player/PlayerDualLayerAnimator';
 
+const _playerHitboxScratch = new THREE.Vector3();
+const _playerSegBaseScratch = new THREE.Vector3();
+const _playerSegTipScratch = new THREE.Vector3();
+const _playerFwdScratch = new THREE.Vector3();
+
 export type PlayerState = 'idle' | 'moving' | 'dodge' | 'attack' | 'stagger' | 'dead' | 'jumping';
 
 export class PlayerCharacter {
@@ -61,6 +66,7 @@ export class PlayerCharacter {
   public dodgeTimer = 0;
   public dodgeDirection = new THREE.Vector3();
   public isInvulnerable = false;
+  public isIFrameVisualActive = false;
 
   // Stagger
   public staggerTimer = 0;
@@ -378,7 +384,7 @@ export class PlayerCharacter {
     return this.attackPhase === 'active';
   }
 
-  public getHitboxWorldPosition(target: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  public getHitboxWorldPosition(target: THREE.Vector3 = _playerHitboxScratch): THREE.Vector3 {
     if (this.kinematicController && this.kinematicController.activeHitboxBone) {
       return this.kinematicController.getHitboxWorldPosition(target);
     }
@@ -386,27 +392,27 @@ export class PlayerCharacter {
       this.swordObject.getWorldPosition(target);
       return target;
     }
-    return target.copy(this.group.position).add(new THREE.Vector3(0, 1.0, 0));
+    return target.set(this.group.position.x, this.group.position.y + 1.0, this.group.position.z);
   }
 
   public getWeaponBladeSegment(
-    outBase = new THREE.Vector3(),
-    outTip = new THREE.Vector3(),
+    outBase = _playerSegBaseScratch,
+    outTip = _playerSegTipScratch,
   ): WeaponBladeSegment {
     if (this.bladeBaseLocator.parent && this.bladeTipLocator.parent) {
-      this.bladeBaseLocator.updateMatrixWorld(true);
-      this.bladeTipLocator.updateMatrixWorld(true);
+      this.bladeBaseLocator.updateMatrixWorld(false);
+      this.bladeTipLocator.updateMatrixWorld(false);
       this.bladeBaseLocator.getWorldPosition(outBase);
       this.bladeTipLocator.getWorldPosition(outTip);
       return { base: outBase, tip: outTip, radius: 0.18 };
     }
-    const fwd = new THREE.Vector3(
+    _playerFwdScratch.set(
       -Math.sin(this.group.rotation.y),
       0,
       -Math.cos(this.group.rotation.y),
     );
-    outBase.copy(this.group.position).add(new THREE.Vector3(0, 1.0, 0));
-    outTip.copy(outBase).addScaledVector(fwd, 1.4);
+    outBase.set(this.group.position.x, this.group.position.y + 1.0, this.group.position.z);
+    outTip.copy(outBase).addScaledVector(_playerFwdScratch, 1.4);
     return { base: outBase, tip: outTip, radius: 0.16 };
   }
 
@@ -662,6 +668,8 @@ export class PlayerCharacter {
   }
 
   public setDodgeIFrameVisual(active: boolean): void {
+    if (this.isIFrameVisualActive === active) return;
+    this.isIFrameVisualActive = active;
     PlayerDodgeHandler.setDodgeIFrameVisual(this.modelScene, active);
   }
 
@@ -705,6 +713,7 @@ export class PlayerCharacter {
     this.comboQueued = false;
     this.hasHitCurrentSwing = false;
     this.hasSpawnedSlashArc = false;
+    this.isIFrameVisualActive = false;
     if (this.isPlayerTrailActive) {
       this.isPlayerTrailActive = false;
       this.vfxSystem?.endBladeTrail('player');
