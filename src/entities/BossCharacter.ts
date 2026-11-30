@@ -26,6 +26,19 @@ import { BossTwoHandIK } from './boss/BossTwoHandIK';
 
 const _slamPosScratch = new THREE.Vector3();
 const _slamFwdScratch = new THREE.Vector3();
+const _rootMotionScratch = new THREE.Vector3();
+const _defaultBladePosScratch = new THREE.Vector3();
+const _defaultSegBaseScratch = new THREE.Vector3();
+const _defaultSegTipScratch = new THREE.Vector3();
+const _defaultFootPosScratch = new THREE.Vector3();
+const _emptyPlayerVelocity = new THREE.Vector3();
+const _fallbackPlayerSnapshot: PlayerCombatSnapshot = {
+  position: new THREE.Vector3(),
+  velocity: _emptyPlayerVelocity,
+  isHealing: false,
+  isAttacking: false,
+  isStaggered: false,
+};
 
 export type BossState =
   | 'idle'
@@ -634,35 +647,29 @@ export class BossCharacter {
       this.currentWeights.idle = 1.0;
     }
 
-    // 4. Advance locomotion blend weights (crossfade curve runs once per tick in advanceCrossfade)
+    // 4. Advance locomotion blend weights (zero-allocation direct slot update)
     const master = this.locomotionMasterWeight;
     const totalTurnWeight = Math.min(1.0, this.currentTurnLeftWeight + this.currentTurnRightWeight);
     const locoBaseScale = master * (1.0 - totalTurnWeight);
-    const actionsWithWeights = [
-      { action: this.idleAction, weight: this.currentWeights.idle * locoBaseScale },
-      { action: this.walkForwardAction, weight: this.currentWeights.walkForward * locoBaseScale },
-      { action: this.walkBackAction, weight: this.currentWeights.walkBack * locoBaseScale },
-      { action: this.strafeLeftAction, weight: this.currentWeights.strafeLeft * locoBaseScale },
-      { action: this.strafeRightAction, weight: this.currentWeights.strafeRight * locoBaseScale },
-      { action: this.runAction, weight: this.currentWeights.run * locoBaseScale },
-    ];
 
-    for (const item of actionsWithWeights) {
-      if (!item.action) continue;
-      if (master <= 0) {
-        item.action.setEffectiveWeight(0);
-        if (item.action.isRunning() && item.action !== this.currentAction) {
-          item.action.stop();
-        }
-        continue;
-      }
-      item.action.enabled = true;
-      item.action.setEffectiveTimeScale(1.0);
-      if (item.weight > 0.001 && !item.action.isRunning()) {
-        item.action.play();
-      }
-      item.action.setEffectiveWeight(item.weight);
-    }
+    this.applyLocomotionActionWeight(this.idleAction, this.currentWeights.idle * locoBaseScale, master);
+    this.applyLocomotionActionWeight(
+      this.walkForwardAction,
+      this.currentWeights.walkForward * locoBaseScale,
+      master,
+    );
+    this.applyLocomotionActionWeight(this.walkBackAction, this.currentWeights.walkBack * locoBaseScale, master);
+    this.applyLocomotionActionWeight(
+      this.strafeLeftAction,
+      this.currentWeights.strafeLeft * locoBaseScale,
+      master,
+    );
+    this.applyLocomotionActionWeight(
+      this.strafeRightAction,
+      this.currentWeights.strafeRight * locoBaseScale,
+      master,
+    );
+    this.applyLocomotionActionWeight(this.runAction, this.currentWeights.run * locoBaseScale, master);
 
     // 6. Dominant clip reflects active locomotion state
     if (this.isLocomotionActive && master > 0.3) {
@@ -1456,7 +1463,7 @@ export class BossCharacter {
     }
     if (this.kinematicController) {
       this.kinematicController.update(delta, this.group.rotation.y);
-      const rootMotionDelta = this.kinematicController.consumeRootMotionDelta();
+      const rootMotionDelta = this.kinematicController.consumeRootMotionDelta(_rootMotionScratch);
       if (rootMotionDelta.lengthSq() > 0) {
         this.group.position.add(rootMotionDelta);
       }
@@ -1466,7 +1473,6 @@ export class BossCharacter {
     }
     if (this.handBone) {
       this.handBone.updateMatrixWorld(true);
-      this.greatswordGroup.updateMatrixWorld(true);
       this.weapon.leftHandGripLocator.getWorldPosition(this.ikGripScratch);
       const shouldHoldTwoHanded =
         this.currentAttack === null &&
@@ -1478,11 +1484,8 @@ export class BossCharacter {
     }
     if (this.modelScene) {
       this.modelScene.updateMatrixWorld(true);
-    }
-    if (this.handBone) {
+    } else if (this.handBone) {
       this.handBone.updateMatrixWorld(true);
-      this.greatswordGroup.updateMatrixWorld(true);
-      this.bladeHitbox.updateMatrixWorld(true);
     }
     this.weapon.update(delta);
 
@@ -1524,15 +1527,13 @@ export class BossCharacter {
       return;
     }
 
-    const playerSnapshot: PlayerCombatSnapshot = (player instanceof THREE.Vector3)
-      ? {
-          position: player,
-          velocity: new THREE.Vector3(),
-          isHealing: false,
-          isAttacking: false,
-          isStaggered: false,
-        }
-      : player;
+    let playerSnapshot: PlayerCombatSnapshot;
+    if (player instanceof THREE.Vector3) {
+      _fallbackPlayerSnapshot.position.copy(player);
+      playerSnapshot = _fallbackPlayerSnapshot;
+    } else {
+      playerSnapshot = player;
+    }
 
     // Poise passive regeneration
     if (this.poise < this.maxPoise && this.state !== 'stagger') {
@@ -1568,7 +1569,28 @@ export class BossCharacter {
     this.ai.startAttack(attack);
   }
 
-  public getBladeHitboxWorldPosition(target: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  private applyLocomotionActionWeight(
+    action: THREE.AnimationAction | null,
+    weight: number,
+    master: number,
+  ): void {
+    if (!action) return;
+    if (master <= 0) {
+      action.setEffectiveWeight(0);
+      if (action.isRunning() && action !== this.currentAction) {
+        action.stop();
+      }
+      return;
+    }
+    action.enabled = true;
+    action.setEffectiveTimeScale(1.0);
+    if (weight > 0.001 && !action.isRunning()) {
+      action.play();
+    }
+    action.setEffectiveWeight(weight);
+  }
+
+  public getBladeHitboxWorldPosition(target: THREE.Vector3 = _defaultBladePosScratch): THREE.Vector3 {
     return BossCombatResolver.resolveBladeHitboxPosition(
       this.weapon,
       this.kinematicController,
@@ -1578,8 +1600,8 @@ export class BossCharacter {
   }
 
   public getWeaponBladeSegment(
-    outBase = new THREE.Vector3(),
-    outTip = new THREE.Vector3(),
+    outBase: THREE.Vector3 = _defaultSegBaseScratch,
+    outTip: THREE.Vector3 = _defaultSegTipScratch,
   ): WeaponBladeSegment {
     return BossCombatResolver.resolveWeaponBladeSegment(
       this.weapon,
@@ -1590,13 +1612,13 @@ export class BossCharacter {
     );
   }
 
-  public getFootLocation(outFoot = new THREE.Vector3()): THREE.Vector3 {
+  public getFootLocation(outFoot: THREE.Vector3 = _defaultFootPosScratch): THREE.Vector3 {
     if (this.kinematicController?.leftFootBone) {
-      this.kinematicController.leftFootBone.updateMatrixWorld(true);
+      this.kinematicController.leftFootBone.updateMatrixWorld(false);
       this.kinematicController.leftFootBone.getWorldPosition(outFoot);
       return outFoot;
     }
-    return outFoot.copy(this.group.position).add(new THREE.Vector3(0, 0.2, 0));
+    return outFoot.set(this.group.position.x, this.group.position.y + 0.2, this.group.position.z);
   }
 
   public getBodyCapsule(): BodyCapsule {

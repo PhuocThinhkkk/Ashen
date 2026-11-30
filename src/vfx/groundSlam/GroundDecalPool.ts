@@ -76,7 +76,11 @@ export class GroundDecalPool {
   }
 
   public getActiveCount(): number {
-    return this.decalPool.filter((d) => d.active).length;
+    let count = 0;
+    for (let i = 0; i < this.decalPool.length; i++) {
+      if (this.decalPool[i].active) count++;
+    }
+    return count;
   }
 
   public dispose(): void {

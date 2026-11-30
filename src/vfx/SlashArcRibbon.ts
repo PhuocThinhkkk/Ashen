@@ -335,7 +335,11 @@ export class DynamicWeaponTrail {
   private readonly maxSampleAge = BOSS_BLADE_TRAIL_CONFIG.maxSampleAgeSec;
   private readonly fadeOutDuration = BOSS_BLADE_TRAIL_CONFIG.fadeOutDurationSec;
 
-  private rawSamples: BladeSample[] = [];
+  private readonly rawSampleRing: BladeSample[];
+  private ringStart = 0;
+  private sampleCount = 0;
+  private geometryDirty = false;
+  private rebuiltOnSample = false;
   private fadeTimer = 0;
   private elapsed = 0;
 
@@ -347,6 +351,15 @@ export class DynamicWeaponTrail {
   private readonly tmpTip = new THREE.Vector3();
 
   constructor() {
+    this.rawSampleRing = new Array<BladeSample>(this.maxRawSamples);
+    for (let i = 0; i < this.maxRawSamples; i++) {
+      this.rawSampleRing[i] = {
+        base: new THREE.Vector3(),
+        tip: new THREE.Vector3(),
+        age: 0,
+      };
+    }
+
     this.geometry = new THREE.BufferGeometry();
     this.positions = new Float32Array(this.maxVertPairs * 2 * 3);
     this.uvs = new Float32Array(this.maxVertPairs * 2 * 2);
@@ -400,7 +413,10 @@ export class DynamicWeaponTrail {
     this.active = true;
     this.recording = true;
     this.fadeTimer = 0;
-    this.rawSamples = [];
+    this.ringStart = 0;
+    this.sampleCount = 0;
+    this.geometryDirty = false;
+    this.rebuiltOnSample = false;
     this.geometry.setDrawRange(0, 0);
 
     if (colorHex instanceof THREE.Color) {
@@ -416,21 +432,34 @@ export class DynamicWeaponTrail {
   public addSample(baseWorld: THREE.Vector3, tipWorld: THREE.Vector3): void {
     if (!this.active || !this.recording) return;
 
-    const last = this.rawSamples[this.rawSamples.length - 1];
-    if (last && last.tip.distanceToSquared(tipWorld) < 0.0004 && last.base.distanceToSquared(baseWorld) < 0.0004) {
-      return;
+    if (this.sampleCount > 0) {
+      const lastIdx = (this.ringStart + this.sampleCount - 1) % this.maxRawSamples;
+      const last = this.rawSampleRing[lastIdx];
+      if (last.tip.distanceToSquared(tipWorld) < 0.0004 && last.base.distanceToSquared(baseWorld) < 0.0004) {
+        return;
+      }
     }
 
-    this.rawSamples.push({
-      base: baseWorld.clone(),
-      tip: tipWorld.clone(),
-      age: 0,
-    });
-
-    if (this.rawSamples.length > this.maxRawSamples) {
-      this.rawSamples.shift();
+    let writeIdx: number;
+    if (this.sampleCount < this.maxRawSamples) {
+      writeIdx = (this.ringStart + this.sampleCount) % this.maxRawSamples;
+      this.sampleCount++;
+    } else {
+      writeIdx = this.ringStart;
+      this.ringStart = (this.ringStart + 1) % this.maxRawSamples;
     }
-    this.rebuildGeometry();
+
+    const slot = this.rawSampleRing[writeIdx];
+    slot.base.copy(baseWorld);
+    slot.tip.copy(tipWorld);
+    slot.age = 0;
+    if (this.sampleCount >= 2) {
+      this.rebuildGeometry();
+      this.geometryDirty = false;
+      this.rebuiltOnSample = true;
+    } else {
+      this.geometryDirty = true;
+    }
   }
 
   public end(): void {
@@ -441,7 +470,10 @@ export class DynamicWeaponTrail {
     this.active = false;
     this.recording = false;
     this.ownerKey = '';
-    this.rawSamples = [];
+    this.ringStart = 0;
+    this.sampleCount = 0;
+    this.geometryDirty = false;
+    this.rebuiltOnSample = false;
     this.fadeTimer = 0;
     this.mesh.visible = false;
     this.geometry.setDrawRange(0, 0);
@@ -452,24 +484,41 @@ export class DynamicWeaponTrail {
     this.elapsed += delta;
     this.material.uniforms.uTime.value = this.elapsed;
 
-    for (let i = this.rawSamples.length - 1; i >= 0; i--) {
-      this.rawSamples[i].age += delta;
-      if (this.rawSamples[i].age > this.maxSampleAge) {
-        this.rawSamples.splice(i, 1);
+    const alreadyBuiltThisTick = this.rebuiltOnSample;
+    this.rebuiltOnSample = false;
+
+    // Age samples and advance ringStart past expired oldest entries (ring stays chronological)
+    let expiredFromFront = 0;
+    for (let i = 0; i < this.sampleCount; i++) {
+      const slot = this.rawSampleRing[(this.ringStart + i) % this.maxRawSamples];
+      slot.age += delta;
+      if (i === expiredFromFront && slot.age > this.maxSampleAge) {
+        expiredFromFront++;
       }
+    }
+    if (expiredFromFront > 0) {
+      this.ringStart = (this.ringStart + expiredFromFront) % this.maxRawSamples;
+      this.sampleCount -= expiredFromFront;
+      this.geometryDirty = true;
     }
 
     if (!this.recording) {
       this.fadeTimer += delta;
       const opacity = Math.max(0, 1.0 - this.fadeTimer / this.fadeOutDuration);
       this.material.uniforms.uOpacity.value = opacity;
-      if (opacity <= 0.005 || this.rawSamples.length < 2) {
+      if (opacity <= 0.005 || this.sampleCount < 2) {
         this.reset();
         return;
       }
     }
 
-    this.rebuildGeometry();
+    if (this.geometryDirty && !alreadyBuiltThisTick) {
+      this.geometryDirty = false;
+      this.rebuildGeometry();
+    } else if (!alreadyBuiltThisTick && expiredFromFront > 0) {
+      this.geometryDirty = false;
+      this.rebuildGeometry();
+    }
   }
 
   private catmullRomPoint(
@@ -491,7 +540,7 @@ export class DynamicWeaponTrail {
   }
 
   private rebuildGeometry(): void {
-    const n = this.rawSamples.length;
+    const n = this.sampleCount;
     if (n < 2) {
       this.geometry.setDrawRange(0, 0);
       return;
@@ -501,10 +550,10 @@ export class DynamicWeaponTrail {
     const totalExpectedPairs = (n - 1) * this.subdivisions + 1;
 
     for (let i = 0; i < n - 1; i++) {
-      const s0 = this.rawSamples[Math.max(0, i - 1)];
-      const s1 = this.rawSamples[i];
-      const s2 = this.rawSamples[i + 1];
-      const s3 = this.rawSamples[Math.min(n - 1, i + 2)];
+      const s0 = this.rawSampleRing[(this.ringStart + Math.max(0, i - 1)) % this.maxRawSamples];
+      const s1 = this.rawSampleRing[(this.ringStart + i) % this.maxRawSamples];
+      const s2 = this.rawSampleRing[(this.ringStart + i + 1) % this.maxRawSamples];
+      const s3 = this.rawSampleRing[(this.ringStart + Math.min(n - 1, i + 2)) % this.maxRawSamples];
 
       const steps = i === n - 2 ? this.subdivisions : this.subdivisions - 1;
       for (let step = 0; step <= steps; step++) {

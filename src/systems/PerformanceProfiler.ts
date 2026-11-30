@@ -235,6 +235,11 @@ export class PerformanceProfiler {
       usedHeapMb = Math.round((bytes / (1024 * 1024)) * 10) / 10;
     }
 
+    let recordedEventsCount = 0;
+    for (let i = 0; i < this.recordedSamples.length; i++) {
+      if (this.recordedSamples[i].event) recordedEventsCount++;
+    }
+
     return {
       fps: this.currentFps,
       avgFps: this.avgFps,
@@ -252,7 +257,7 @@ export class PerformanceProfiler {
       activeCounts: this.lastActiveCounts,
       usedHeapMb,
       isRecording: this.isRecording,
-      recordedEventsCount: this.recordedSamples.filter((s) => s.event).length,
+      recordedEventsCount,
     };
   }
 

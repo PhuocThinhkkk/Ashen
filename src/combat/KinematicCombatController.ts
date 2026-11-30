@@ -8,6 +8,9 @@ import { ModelLoader } from '../utils/ModelLoader';
 import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
 import { BOSS_CONFIG } from '../entities/boss/BossAI';
 
+const _kcForwardScratch = new THREE.Vector3();
+const _kcFallbackRootMotion = new THREE.Vector3();
+
 export interface KinematicEventCallbacks {
   onFootDust?: (pos: THREE.Vector3, count: number) => void;
   onPeakSparks?: (pos: THREE.Vector3, count: number, isHeavy: boolean) => void;
@@ -269,7 +272,8 @@ export class KinematicCombatController {
     // Determine current phase
     if (cfg) {
       let activePhase: KinematicPhaseType = 'Recovery';
-      for (const p of cfg.phases) {
+      for (let i = 0; i < cfg.phases.length; i++) {
+        const p = cfg.phases[i];
         if (this.currentFrame >= p.startFrame && this.currentFrame <= p.endFrame) {
           activePhase = p.type;
           break;
@@ -280,12 +284,22 @@ export class KinematicCombatController {
 
       // 1. Precise Hitbox Toggle (supports single or multi-swing activeWindows)
       if (cfg.hitbox) {
-        const windows = cfg.hitbox.activeWindows ?? [
-          { startFrame: cfg.hitbox.activeStartFrame, endFrame: cfg.hitbox.activeEndFrame },
-        ];
-        const matchedIndex = windows.findIndex(
-          (w) => this.currentFrame >= w.startFrame && this.currentFrame <= w.endFrame,
-        );
+        let matchedIndex = -1;
+        const multiWindows = cfg.hitbox.activeWindows;
+        if (multiWindows) {
+          for (let i = 0; i < multiWindows.length; i++) {
+            const w = multiWindows[i];
+            if (this.currentFrame >= w.startFrame && this.currentFrame <= w.endFrame) {
+              matchedIndex = i;
+              break;
+            }
+          }
+        } else if (
+          this.currentFrame >= cfg.hitbox.activeStartFrame &&
+          this.currentFrame <= cfg.hitbox.activeEndFrame
+        ) {
+          matchedIndex = 0;
+        }
         this.isAttacking = matchedIndex !== -1;
         if (matchedIndex !== -1 && matchedIndex !== this.activeSwingIndex) {
           this.activeSwingIndex = matchedIndex;
@@ -299,38 +313,45 @@ export class KinematicCombatController {
       }
 
       // 1b. Continuous Blade Trail Window (tracks physical sword swing frames)
-      const trailWindows = cfg.vfx.weaponTrailWindows ?? (cfg.vfx.weaponTrailFrames ? [cfg.vfx.weaponTrailFrames] : []);
-      this.isTrailActive = trailWindows.some(
-        (tw) => this.currentFrame >= tw.startFrame && this.currentFrame <= tw.endFrame,
-      );
+      let trailActive = false;
+      const multiTrails = cfg.vfx.weaponTrailWindows;
+      if (multiTrails) {
+        for (let i = 0; i < multiTrails.length; i++) {
+          const tw = multiTrails[i];
+          if (this.currentFrame >= tw.startFrame && this.currentFrame <= tw.endFrame) {
+            trailActive = true;
+            break;
+          }
+        }
+      } else if (cfg.vfx.weaponTrailFrames) {
+        const tw = cfg.vfx.weaponTrailFrames;
+        trailActive = this.currentFrame >= tw.startFrame && this.currentFrame <= tw.endFrame;
+      }
+      this.isTrailActive = trailActive;
 
       // 2. TimeScale-invariant analytical Root Motion Extraction for attack_jump & directional dodge jumps
       // Evaluates cumulative displacement D(animTime) so movement tracks the airborne arc with zero skating
       if (cfg.rootMotion.type === 'Root Motion' && cfg.id === 'attack_jump') {
-        const forward = new THREE.Vector3(
-          -Math.sin(characterFacingRotationY),
-          0,
-          -Math.cos(characterFacingRotationY),
-        ).normalize();
+        _kcForwardScratch
+          .set(-Math.sin(characterFacingRotationY), 0, -Math.cos(characterFacingRotationY))
+          .normalize();
 
         const deltaDist =
           this.evalJumpDisplacement(time, cfg, this.jumpTargetDistance) -
           this.evalJumpDisplacement(prevAnimTime, cfg, this.jumpTargetDistance);
         if (deltaDist > 0) {
-          this.pendingRootMotionDelta.addScaledVector(forward, deltaDist);
+          this.pendingRootMotionDelta.addScaledVector(_kcForwardScratch, deltaDist);
         }
       } else if (cfg.rootMotion.type === 'Root Motion' && cfg.id === 'attack_slide') {
-        const forward = new THREE.Vector3(
-          -Math.sin(characterFacingRotationY),
-          0,
-          -Math.cos(characterFacingRotationY),
-        ).normalize();
+        _kcForwardScratch
+          .set(-Math.sin(characterFacingRotationY), 0, -Math.cos(characterFacingRotationY))
+          .normalize();
 
         const deltaDist =
           this.evalSlideDisplacement(time, cfg, BOSS_ATTACK_CONFIG.slide.distance) -
           this.evalSlideDisplacement(prevAnimTime, cfg, BOSS_ATTACK_CONFIG.slide.distance);
         if (deltaDist > 0) {
-          this.pendingRootMotionDelta.addScaledVector(forward, deltaDist);
+          this.pendingRootMotionDelta.addScaledVector(_kcForwardScratch, deltaDist);
         }
         this.currentDodgeHeight = 0;
       } else if (cfg.rootMotion.type === 'Root Motion' && cfg.id.startsWith('dodge_')) {
@@ -357,13 +378,23 @@ export class KinematicCombatController {
    * Computes deterministic cumulative forward travel (in meters) at clip timestamp animTimeSec
    * for attack_jump, normalized to BOSS_CONFIG.impulses.jump so Phase 1 and Phase 2 match identically.
    */
+  private findPhase(
+    cfg: KinematicActionConfig,
+    type: KinematicPhaseType,
+  ): KinematicActionConfig['phases'][number] | undefined {
+    for (let i = 0; i < cfg.phases.length; i++) {
+      if (cfg.phases[i].type === type) return cfg.phases[i];
+    }
+    return undefined;
+  }
+
   private evalJumpDisplacement(
     animTimeSec: number,
     cfg: KinematicActionConfig,
     targetDistance: number = BOSS_CONFIG.impulses.jump,
   ): number {
-    const windupPhase = cfg.phases.find((p) => p.type === 'Windup');
-    const airbornePhase = cfg.phases.find((p) => p.type === 'Airborne');
+    const windupPhase = this.findPhase(cfg, 'Windup');
+    const airbornePhase = this.findPhase(cfg, 'Airborne');
     const fps = cfg.fps || 60;
 
     const runStartT = (15 - 1) / fps;
@@ -418,7 +449,7 @@ export class KinematicCombatController {
     cfg: KinematicActionConfig,
     targetDistance: number,
   ): number {
-    const airbornePhase = cfg.phases.find((p) => p.type === 'Airborne');
+    const airbornePhase = this.findPhase(cfg, 'Airborne');
     const fps = cfg.fps || 60;
     const airStartT = airbornePhase ? (airbornePhase.startFrame - 1) / fps : 0.12;
     const airEndT = airbornePhase ? (airbornePhase.endFrame - 1) / fps : Math.max(airStartT + 0.15, cfg.duration * 0.72);
@@ -437,7 +468,7 @@ export class KinematicCombatController {
     cfg: KinematicActionConfig,
     peakHeight: number,
   ): number {
-    const airbornePhase = cfg.phases.find((p) => p.type === 'Airborne');
+    const airbornePhase = this.findPhase(cfg, 'Airborne');
     const fps = cfg.fps || 60;
     const airStartT = airbornePhase ? (airbornePhase.startFrame - 1) / fps : 0.12;
     const airEndT = airbornePhase ? (airbornePhase.endFrame - 1) / fps : Math.max(airStartT + 0.15, cfg.duration * 0.72);
@@ -453,7 +484,7 @@ export class KinematicCombatController {
    */
   public getAirborneProgress(): number {
     if (!this.currentConfig || this.currentPhase !== 'Airborne') return -1;
-    const airbornePhase = this.currentConfig.phases.find((p) => p.type === 'Airborne');
+    const airbornePhase = this.findPhase(this.currentConfig, 'Airborne');
     if (!airbornePhase) return -1;
     const span = Math.max(1, airbornePhase.endFrame - airbornePhase.startFrame);
     return THREE.MathUtils.clamp((this.currentFrame - airbornePhase.startFrame) / span, 0, 1);
@@ -462,7 +493,7 @@ export class KinematicCombatController {
   /**
    * Consumes and clears any accumulated root motion displacement for this tick.
    */
-  public consumeRootMotionDelta(target: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  public consumeRootMotionDelta(target: THREE.Vector3 = _kcFallbackRootMotion): THREE.Vector3 {
     target.copy(this.pendingRootMotionDelta);
     this.pendingRootMotionDelta.set(0, 0, 0);
     return target;

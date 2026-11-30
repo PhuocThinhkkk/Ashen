@@ -30,6 +30,12 @@ import { SettingsManager } from './SettingsManager';
 import type { ActiveVFXCounts } from './PerformanceProfiler';
 import { BOSS_BLADE_TRAIL_CONFIG } from '../config/bossAttackConfig';
 
+const _trailWorldPos = new THREE.Vector3();
+const _trailWorldQuat = new THREE.Quaternion();
+const _trailWorldRot = new THREE.Euler();
+const _prewarmOffscreen = new THREE.Vector3(0, -9999, 0);
+const _prewarmDir = new THREE.Vector3(0, 1, 0);
+
 export class VFXSystem {
   public readonly scene: THREE.Scene;
   public readonly batchRenderer: BatchedRenderer;
@@ -173,8 +179,9 @@ export class VFXSystem {
     this.sparkVFX.reset();
     this.estusHealVFX.reset();
     this.groundSlamVFX.reset();
-    for (const ps of this.footDustPool) {
-      ps.restart();
+    this.roarShockwaveVFX.reset();
+    for (let i = 0; i < this.footDustPool.length; i++) {
+      this.footDustPool[i].restart();
     }
     this.footDustIndex = 0;
   }
@@ -184,11 +191,11 @@ export class VFXSystem {
    */
   public getActiveCounts(): ActiveVFXCounts {
     let activeSlashArcs = 0;
-    for (const arc of this.slashArcPool) {
-      if (arc.active) activeSlashArcs++;
+    for (let i = 0; i < this.slashArcPool.length; i++) {
+      if (this.slashArcPool[i].active) activeSlashArcs++;
     }
-    for (const trail of this.bladeTrailPool) {
-      if (trail.active) activeSlashArcs++;
+    for (let i = 0; i < this.bladeTrailPool.length; i++) {
+      if (this.bladeTrailPool[i].active) activeSlashArcs++;
     }
 
     let activeParticles = 0;
@@ -232,13 +239,12 @@ export class VFXSystem {
 
       // 4. Pre-warm three.quarks particle systems with an off-screen tick
       // Forces the WebGL driver to link StretchedBillboard, Billboard, Mesh, and HorizontalBillboard programs upfront!
-      const dummyOffscreen = new THREE.Vector3(0, -9999, 0);
-      const dummyDir = new THREE.Vector3(0, 1, 0);
-      this.bloodVFX.emit(dummyOffscreen, dummyDir, false);
-      this.spawnFootDustKickup(dummyOffscreen, 2);
-      this.sparkVFX.emit(dummyOffscreen, dummyDir, false);
-      this.estusHealVFX.emit(dummyOffscreen);
-      this.triggerGroundSlam(dummyOffscreen);
+      this.bloodVFX.emit(_prewarmOffscreen, _prewarmDir, false);
+      this.spawnFootDustKickup(_prewarmOffscreen, 2);
+      this.sparkVFX.emit(_prewarmOffscreen, _prewarmDir, false);
+      this.estusHealVFX.emit(_prewarmOffscreen);
+      this.triggerGroundSlam(_prewarmOffscreen);
+      this.spawnRoarShockwave(_prewarmOffscreen);
 
       this.batchRenderer.update(0.016);
       renderer.render(this.scene, camera);
@@ -387,14 +393,11 @@ export class VFXSystem {
   ): void {
     if (!SettingsManager.getInstance().data.vfx.slashArcs) return;
 
-    const worldPos = new THREE.Vector3();
-    bone.getWorldPosition(worldPos);
+    bone.getWorldPosition(_trailWorldPos);
+    bone.getWorldQuaternion(_trailWorldQuat);
+    _trailWorldRot.setFromQuaternion(_trailWorldQuat);
 
-    const worldQuat = new THREE.Quaternion();
-    bone.getWorldQuaternion(worldQuat);
-    const rot = new THREE.Euler().setFromQuaternion(worldQuat);
-
-    this.spawnSlashArc(worldPos, rot, scale, colorHex, duration, 0.24, 2.5);
+    this.spawnSlashArc(_trailWorldPos, _trailWorldRot, scale, colorHex, duration, 0.24, 2.5);
   }
 
   /**
@@ -455,12 +458,14 @@ export class VFXSystem {
     this.groundSlamVFX.update(delta);
 
     // 4. Update Slash Arc Ribbons & Dynamic Blade Trails
-    for (const arc of this.slashArcPool) {
+    for (let i = 0; i < this.slashArcPool.length; i++) {
+      const arc = this.slashArcPool[i];
       if (arc.active) {
         arc.update(delta);
       }
     }
-    for (const trail of this.bladeTrailPool) {
+    for (let i = 0; i < this.bladeTrailPool.length; i++) {
+      const trail = this.bladeTrailPool[i];
       if (trail.active) {
         trail.update(delta);
       }

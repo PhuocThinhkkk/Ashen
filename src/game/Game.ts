@@ -91,6 +91,13 @@ export class Game {
   private readonly scratchWorldPos = new THREE.Vector3();
   private readonly scratchSignalPos = new THREE.Vector3();
   private readonly scratchSignalDir = new THREE.Vector3();
+  private readonly playerSnapshot: PlayerCombatSnapshot = {
+    position: new THREE.Vector3(),
+    velocity: new THREE.Vector3(),
+    isHealing: false,
+    isAttacking: false,
+    isStaggered: false,
+  };
   private cachedHalfWidth = 640;
   private cachedHalfHeight = 360;
 
@@ -246,8 +253,10 @@ export class Game {
       if (this.player.flaskMesh) {
         this.player.flaskMesh.visible = true;
       }
+      this.boss.weapon.setPrewarmAuraVisible(true);
       MatchPrewarmer.prewarmRendererAndShaders(this.renderer, this.scene, this.camera, this.vfx);
       this.render();
+      this.boss.weapon.setPrewarmAuraVisible(false);
       if (this.player.flaskMesh) {
         this.player.flaskMesh.visible = false;
       }
@@ -588,14 +597,12 @@ export class Game {
         });
       }
     } else {
-      const playerSnapshot: PlayerCombatSnapshot = {
-        position: this.player.group.position,
-        velocity: this.player.velocity,
-        isHealing: this.player.isDrinking,
-        isAttacking: this.player.state === 'attack' || this.player.attackPhase !== 'none',
-        isStaggered: this.player.state === 'stagger',
-      };
-      this.boss.update(simDelta, elapsed, playerSnapshot, this.arena.radius, this.arena);
+      this.playerSnapshot.position.copy(this.player.group.position);
+      this.playerSnapshot.velocity.copy(this.player.velocity);
+      this.playerSnapshot.isHealing = this.player.isDrinking;
+      this.playerSnapshot.isAttacking = this.player.state === 'attack' || this.player.attackPhase !== 'none';
+      this.playerSnapshot.isStaggered = this.player.state === 'stagger';
+      this.boss.update(simDelta, elapsed, this.playerSnapshot, this.arena.radius, this.arena);
 
       // Entity collision separation (player vs boss)
       const sepX = this.player.group.position.x - this.boss.group.position.x;

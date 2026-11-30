@@ -6,6 +6,8 @@ import { KinematicCombatController } from '../src/combat/KinematicCombatControll
 import { BossCharacter } from '../src/entities/BossCharacter';
 import { FULL_BODY_EXEMPT_CLIPS } from '../src/entities/boss/BossAI';
 import { BossWeapon } from '../src/entities/boss/BossWeapon';
+import { BOSS_ATTACK_CONFIG } from '../src/config/bossAttackConfig';
+import { LOCK_ON_CAMERA_OFFSETS } from '../src/systems/SoulslikeCamera';
 import { PlayerCharacter } from '../src/entities/PlayerCharacter';
 import { PlayerCombat } from '../src/entities/player/PlayerCombat';
 import { RoarShockwaveVFX } from '../src/vfx/RoarShockwaveVFX';
@@ -36,7 +38,14 @@ test.describe('DS3 Locomotion & Boss Phase 2 Overhaul', () => {
     expect(FULL_BODY_EXEMPT_CLIPS.has('attack_slide')).toBe(true);
     expect(FULL_BODY_EXEMPT_CLIPS.has('taunt_battlecry')).toBe(true);
 
-    // 3. Kinematic slide displacement evaluation
+    // 3. Kinematic slide displacement evaluation & 1.5x Jump Attack range
+    expect(BOSS_ATTACKS.jump.range).toBeCloseTo(9.0, 1);
+    expect(BOSS_ATTACKS.jump.forwardImpulse).toBeCloseTo(9.3, 1);
+    expect(BOSS_ATTACK_CONFIG.phase2Roar.playbackSpeed).toBeCloseTo(0.75, 2);
+    expect(BOSS_ATTACK_CONFIG.phase2Roar.knockbackMaxForce).toBeCloseTo(42.0, 1);
+    expect(LOCK_ON_CAMERA_OFFSETS.focusHeightOffset).toBeLessThan(1.35);
+    expect(LOCK_ON_CAMERA_OFFSETS.cameraHeightOffset).toBeLessThan(0);
+
     const mixer = new THREE.AnimationMixer(new THREE.Group());
     const controller = new KinematicCombatController(mixer);
     const disp0 = controller.evalSlideDisplacement(0.0);
@@ -89,16 +98,16 @@ test.describe('DS3 Locomotion & Boss Phase 2 Overhaul', () => {
 
     const playerPos = new THREE.Vector3(0, 0, 4.0); // 4 meters away
 
-    // Tick before frame 15 (~0.48s at 30fps)
-    boss.ai.updatePhaseTransition(0.30, playerPos);
+    // Tick before frame 15 (~0.64s at 0.75x playbackSpeed)
+    boss.ai.updatePhaseTransition(0.48, playerPos);
     expect(boss.hasTriggeredRoarShockwave).toBe(false);
     expect(shockwaveTriggered).toBe(false);
 
-    // Tick across frame 15 (total >= 0.48s)
+    // Tick across frame 15 (total >= 0.64s)
     boss.ai.updatePhaseTransition(0.20, playerPos);
     expect(boss.hasTriggeredRoarShockwave).toBe(true);
     expect(shockwaveTriggered).toBe(true);
-    expect(knockbackForce).toBeGreaterThan(5.0);
+    expect(knockbackForce).toBeGreaterThan(20.0); // 3x roar knockback impulse
     expect(knockbackDistance).toBeCloseTo(4.0, 1);
 
     boss.dispose();

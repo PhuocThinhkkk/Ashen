@@ -164,9 +164,9 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     ai.attackCooldown = 2.5;
     ai.pushSubgoal({ type: 'STRAFE_INSPECT', duration: 2.5 });
 
-    // 1. Out of jump range (12m > 8.2m): does NOT waste jump punish
+    // 1. Out of jump range (15.0m > 12.3m): does NOT waste jump punish
     ai.update(0.016, {
-      position: new THREE.Vector3(0, 0, -12.0),
+      position: new THREE.Vector3(0, 0, -15.0),
       velocity: new THREE.Vector3(),
       isHealing: true,
       isAttacking: false,
@@ -689,15 +689,16 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
           () => window.__THREE_GAME_DIAGNOSTICS__?.boss.state === 'idle',
           { timeout: 6000 },
         );
-        await page.evaluate(() => {
-          window.__THREE_GAME_TEST_HOOKS__?.setBossPosition?.({ x: 0, y: 0, z: -10 });
-        });
       }
 
-      const startPos = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__!.boss.position);
-      await page.evaluate(() => {
+      const startPos = await page.evaluate((p2) => {
+        if (p2) {
+          window.__THREE_GAME_TEST_HOOKS__?.setBossPosition?.({ x: 0, y: 0, z: -10 });
+        }
+        const pos = { ...window.__THREE_GAME_DIAGNOSTICS__!.boss.position };
         window.__THREE_GAME_TEST_HOOKS__?.triggerBossAttack?.('jump');
-      });
+        return pos;
+      }, isPhase2);
 
       // Wait until jump attack actually finishes recovery (currentAttack cleared and active frames done)
       await page.waitForFunction(
@@ -720,8 +721,8 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     const p1 = await runJumpAndMeasure(false);
     const p2 = await runJumpAndMeasure(true);
 
-    expect(p1.dist, JSON.stringify({ p1, p2 })).toBeGreaterThan(5.5);
-    expect(p1.dist, JSON.stringify({ p1, p2 })).toBeLessThan(6.8);
+    expect(p1.dist, JSON.stringify({ p1, p2 })).toBeGreaterThan(8.2);
+    expect(p1.dist, JSON.stringify({ p1, p2 })).toBeLessThan(10.2);
     expect(Math.abs(p1.dist - p2.dist), JSON.stringify({ p1, p2 })).toBeLessThan(0.15);
   });
 
@@ -1009,8 +1010,8 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     let maxGripDuringJump = 0;
     let minIkDuringJump = 1;
     let maxYDuringJump = 0;
-    for (let i = 0; i < 30; i++) {
-      await page.waitForTimeout(60);
+    for (let i = 0; i < 45; i++) {
+      await page.waitForTimeout(50);
       const diag = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.getBossAIDiagnostics?.());
       const posY = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.boss.position.y ?? 0);
       if (posY > maxYDuringJump) maxYDuringJump = posY;
@@ -1023,6 +1024,8 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
         expect(diag.lowerClip).toBe('dodge_back');
         if (diag.twoHandIKWeight < minIkDuringJump) minIkDuringJump = diag.twoHandIKWeight;
         if (diag.leftHandGripDistance > maxGripDuringJump) maxGripDuringJump = diag.leftHandGripDistance;
+      } else if (sawActiveJump) {
+        break;
       }
     }
 

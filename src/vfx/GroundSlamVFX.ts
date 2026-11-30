@@ -251,7 +251,11 @@ export class GroundSlamVFX {
   }
 
   public getActiveShockwaveCount(): number {
-    return this.shockwavePool.filter((ps) => ps.emissionState.isBursting).length;
+    let count = 0;
+    for (let i = 0; i < this.shockwavePool.length; i++) {
+      if (this.shockwavePool[i].emissionState.isBursting) count++;
+    }
+    return count;
   }
 
   /**

@@ -82,6 +82,7 @@ export class EstusHealVFX {
 
     // Subtle warm golden point light anchored in the scene (intensity 0 until heal fires)
     this.healLight = new THREE.PointLight(0xffaa33, 0, 6.0, 1.8);
+    this.healLight.castShadow = false;
     this.emitterContainer.add(this.healLight);
 
     for (let i = 0; i < this.poolSize; i++) {

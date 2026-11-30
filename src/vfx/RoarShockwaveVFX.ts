@@ -184,12 +184,25 @@ export class RoarShockwaveVFX {
     }
   }
 
+  public reset(): void {
+    for (let i = 0; i < this.ringPool.length; i++) {
+      this.ringPool[i].restart();
+    }
+    for (let i = 0; i < this.windPool.length; i++) {
+      this.windPool[i].restart();
+    }
+    this.ringIndex = 0;
+    this.windIndex = 0;
+  }
+
   public dispose(): void {
-    for (const ps of this.ringPool) {
+    for (let i = 0; i < this.ringPool.length; i++) {
+      const ps = this.ringPool[i];
       this.batchRenderer.deleteSystem(ps);
       if (ps.emitter.parent) ps.emitter.parent.remove(ps.emitter);
     }
-    for (const ps of this.windPool) {
+    for (let i = 0; i < this.windPool.length; i++) {
+      const ps = this.windPool[i];
       this.batchRenderer.deleteSystem(ps);
       if (ps.emitter.parent) ps.emitter.parent.remove(ps.emitter);
     }
