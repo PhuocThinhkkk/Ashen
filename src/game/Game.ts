@@ -26,6 +26,7 @@ import { BUILTIN_PROCEDURAL_ID } from '../audio/types';
 import { MatchPrewarmer } from './lifecycle/MatchPrewarmer';
 import { GameDiagnostics } from './lifecycle/GameDiagnostics';
 import { LockOnSystem } from './systems/LockOnSystem';
+import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
 
 export const AVAILABLE_PLAYER_MODELS = [
   { id: 'knight', name: 'Knight' },
@@ -336,9 +337,9 @@ export class Game {
   private handleBossGroundSlam(pos: THREE.Vector3): void {
     this.profiler.markCombatEvent('BOSS_GROUND_SLAM', { x: pos.x, z: pos.z });
     if (this.settingsManager.data.vfx.cameraShake) {
-      this.cameraRig.addShake(0.55);
+      this.cameraRig.addShake(BOSS_ATTACK_CONFIG.jump.slamCameraShake);
     }
-    this.hitstopTimer = 0.06;
+    this.hitstopTimer = BOSS_ATTACK_CONFIG.jump.slamHitstopSec;
     this.hitboxDebugOverlay.triggerGroundSlamFlash(pos);
     resolveGroundSlamAoe(
       {
@@ -370,15 +371,21 @@ export class Game {
     this.audio.playLightningIgnition();
     this.audio.transitionToBossPhase2();
     if (this.settingsManager.data.vfx.cameraShake) {
-      this.cameraRig.addShake(0.85);
+      this.cameraRig.addShake(BOSS_ATTACK_CONFIG.phase2Roar.cameraShake);
     }
   }
 
   private handleBossRoarKnockback(dir: THREE.Vector3, force: number, dist: number): void {
     if (this.player.isInvulnerable || (this.player.state as string) === 'dead') return;
-    this.player.applyKnockback(dir, force, dist < 5.0 ? 0.45 : 0.28);
-    if (dist < 5.0) {
-      this.vfx.spawnFootDustKickup(this.player.position, 10);
+    const roarCfg = BOSS_ATTACK_CONFIG.phase2Roar;
+    const isClose = dist < roarCfg.staggerCloseRadiusThreshold;
+    this.player.applyKnockback(
+      dir,
+      force,
+      isClose ? roarCfg.staggerDurationCloseSec : roarCfg.staggerDurationFarSec,
+    );
+    if (isClose) {
+      this.vfx.spawnFootDustKickup(this.player.position, roarCfg.closeDustCount);
     }
   }
 
@@ -684,8 +691,8 @@ export class Game {
     }
     this.prevBossState = this.boss.state;
 
-    // Boss Phase 2 Preload (at <= 55% HP)
-    if (this.boss.hp <= this.boss.maxHp * 0.55 && !this.boss.isPhase2) {
+    // Boss Phase 2 Preload
+    if (this.boss.hp <= this.boss.maxHp * BOSS_ATTACK_CONFIG.phase2.audioPreloadRatio && !this.boss.isPhase2) {
       this.audio.preloadBossPhase2();
     }
 

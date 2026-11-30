@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { getAssetUrl } from '../../utils/assetPath';
 import type { WeaponBladeSegment } from '../../combat/WeaponCollisionSystem';
 import { VFXTextureFactory } from '../../vfx/VFXTextureFactory';
+import { BOSS_PHASE2_SWORD_VFX_CONFIG } from '../../config/bossAttackConfig';
 
 export class BossWeapon {
   public readonly greatswordGroup = new THREE.Group();
@@ -58,25 +59,26 @@ export class BossWeapon {
   }
 
   private initPhase2Aura(): void {
+    const cfg = BOSS_PHASE2_SWORD_VFX_CONFIG;
     this.auraGroup = new THREE.Group();
     this.auraGroup.name = 'BossPhase2FlameAura';
     this.auraGroup.visible = false;
 
-    // Geometry centered between base (0.25) and tip (1.72): height 1.48, center 0.985
-    const planeGeo = new THREE.PlaneGeometry(0.38, 1.48);
-    planeGeo.translate(0, 0.985, 0);
+    // Geometry centered between base (0.25) and tip (1.72)
+    const planeGeo = new THREE.PlaneGeometry(cfg.auraPlaneWidth, cfg.auraPlaneHeight);
+    planeGeo.translate(0, cfg.auraCenterY, 0);
 
     const factory = VFXTextureFactory.getInstance();
     this.flameTexture = factory.getFlameBurstTexture().clone();
     this.flameTexture.wrapS = THREE.RepeatWrapping;
     this.flameTexture.wrapT = THREE.RepeatWrapping;
-    this.flameTexture.repeat.set(1, 2);
+    this.flameTexture.repeat.set(1, cfg.flameRepeatY);
 
     this.auraMaterial = new THREE.MeshBasicMaterial({
       map: this.flameTexture,
-      color: new THREE.Color(0xffcc22),
+      color: new THREE.Color(cfg.flameColor),
       transparent: true,
-      opacity: 0.85,
+      opacity: cfg.flameBaseOpacity,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -94,25 +96,30 @@ export class BossWeapon {
 
     this.sparkMaterial = new THREE.MeshBasicMaterial({
       map: this.sparkTexture,
-      color: new THREE.Color(0xffffff),
+      color: new THREE.Color(cfg.sparkColor),
       transparent: true,
-      opacity: 0.7,
+      opacity: cfg.sparkBaseOpacity,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
 
-    const sparkGeo = new THREE.PlaneGeometry(0.42, 1.5);
-    sparkGeo.translate(0, 0.985, 0);
+    const sparkGeo = new THREE.PlaneGeometry(cfg.sparkPlaneWidth, cfg.sparkPlaneHeight);
+    sparkGeo.translate(0, cfg.auraCenterY, 0);
     const sparkMesh1 = new THREE.Mesh(sparkGeo, this.sparkMaterial);
     const sparkMesh2 = new THREE.Mesh(sparkGeo, this.sparkMaterial);
     sparkMesh2.rotation.y = Math.PI * 0.5;
     this.auraGroup.add(sparkMesh1, sparkMesh2);
 
     // Dynamic point light along the sword blade
-    this.bladePointLight = new THREE.PointLight(0xffaa11, 2.6, 5.5, 1.5);
-    this.bladePointLight.position.set(0, 1.05, 0);
-    this.bladePointLight.castShadow = false;
+    this.bladePointLight = new THREE.PointLight(
+      cfg.pointLightColor,
+      cfg.pointLightIntensity,
+      cfg.pointLightDistance,
+      cfg.pointLightDecay,
+    );
+    this.bladePointLight.position.set(0, cfg.pointLightY, 0);
+    this.bladePointLight.castShadow = cfg.pointLightCastShadow;
     this.bladePointLight.visible = false;
     this.auraGroup.add(this.bladePointLight);
 
@@ -122,7 +129,9 @@ export class BossWeapon {
   public enablePhase2LightningFlame(): void {
     this.isPhase2FlameActive = true;
     if (this.auraGroup) this.auraGroup.visible = true;
-    if (this.bladePointLight) this.bladePointLight.visible = true;
+    if (this.bladePointLight) {
+      this.bladePointLight.visible = BOSS_PHASE2_SWORD_VFX_CONFIG.pointLightEnabled;
+    }
     this.applyPhase2FlameMaterial();
   }
 
@@ -136,19 +145,20 @@ export class BossWeapon {
 
   private applyPhase2FlameMaterial(): void {
     if (!this.bladeMaterial) return;
-    this.bladeMaterial.emissive.setHex(0xffaa00);
-    this.bladeMaterial.emissiveIntensity = 2.8;
+    this.bladeMaterial.emissive.setHex(BOSS_PHASE2_SWORD_VFX_CONFIG.bladeEmissiveColor);
+    this.bladeMaterial.emissiveIntensity = BOSS_PHASE2_SWORD_VFX_CONFIG.bladeEmissiveIntensity;
   }
 
   public update(delta: number): void {
     if (!this.isPhase2FlameActive) return;
+    const cfg = BOSS_PHASE2_SWORD_VFX_CONFIG;
     this.auraTimer += delta;
 
     if (this.flameTexture) {
-      this.flameTexture.offset.y = (this.auraTimer * 3.2) % 1.0;
+      this.flameTexture.offset.y = (this.auraTimer * cfg.flameScrollSpeed) % 1.0;
     }
     if (this.sparkTexture) {
-      this.sparkTexture.offset.y = (this.auraTimer * 6.5 + Math.sin(this.auraTimer * 20.0) * 0.1) % 1.0;
+      this.sparkTexture.offset.y = (this.auraTimer * cfg.sparkScrollSpeed + Math.sin(this.auraTimer * 20.0) * 0.1) % 1.0;
     }
 
     const flicker = Math.sin(this.auraTimer * 26.0) * 0.15 + (Math.random() - 0.5) * 0.08;
@@ -158,11 +168,11 @@ export class BossWeapon {
     if (this.sparkMaterial) {
       this.sparkMaterial.opacity = Math.random() > 0.35 ? 0.85 : 0.25;
     }
-    if (this.bladePointLight) {
-      this.bladePointLight.intensity = Math.max(1.8, 2.6 + flicker * 1.6);
+    if (this.bladePointLight && this.bladePointLight.visible) {
+      this.bladePointLight.intensity = Math.max(1.8, cfg.pointLightIntensity + flicker * 1.6);
     }
     if (this.bladeMaterial) {
-      this.bladeMaterial.emissiveIntensity = Math.max(2.0, 2.8 + flicker * 0.9);
+      this.bladeMaterial.emissiveIntensity = Math.max(2.0, cfg.bladeEmissiveIntensity + flicker * 0.9);
     }
   }
 

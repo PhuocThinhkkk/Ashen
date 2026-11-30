@@ -13,6 +13,7 @@ import {
 } from '../combat/WeaponSocketConfig';
 import type { WeaponBladeSegment, BodyCapsule } from '../combat/WeaponCollisionSystem';
 import { BossAI, BOSS_CONFIG, type PlayerCombatSnapshot } from './boss/BossAI';
+import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
 import { BossWeapon } from './boss/BossWeapon';
 import { BossCombatResolver } from './boss/combat/BossCombatResolver';
 import { BossTwoHandIK } from './boss/BossTwoHandIK';
@@ -1441,10 +1442,13 @@ export class BossCharacter {
       if (!this.isBossTrailActive) {
         this.isBossTrailActive = true;
         this.hasSpawnedSlashArc = true;
+        const trailCfg = BOSS_ATTACK_CONFIG.bladeTrails;
         const trailColor = this.isPhase2
-          ? (this.currentAttack?.isHeavy ? 0xffbb00 : 0xffe033)
-          : (this.currentAttack?.isHeavy ? 0xff4411 : 0xff7722);
-        const trailIntensity = this.isPhase2 ? 3.0 : (this.currentAttack?.isHeavy ? 2.6 : 2.2);
+          ? (this.currentAttack?.isHeavy ? trailCfg.phase2HeavyColor : trailCfg.phase2LightColor)
+          : (this.currentAttack?.isHeavy ? trailCfg.phase1HeavyColor : trailCfg.phase1LightColor);
+        const trailIntensity = this.isPhase2
+          ? trailCfg.phase2Intensity
+          : (this.currentAttack?.isHeavy ? trailCfg.phase1HeavyIntensity : trailCfg.phase1LightIntensity);
         this.vfxSystem?.beginBladeTrail('boss', trailColor, trailIntensity);
       }
       const seg = this.getWeaponBladeSegment(this.trailBaseScratch, this.trailTipScratch);
@@ -1482,7 +1486,11 @@ export class BossCharacter {
     }
 
     // Phase 2 check (under 50% HP)
-    if (!this.isPhase2 && this.hp <= this.maxHp * 0.5 && this.state !== 'phaseTransition') {
+    if (
+      !this.isPhase2 &&
+      this.hp <= this.maxHp * BOSS_ATTACK_CONFIG.phase2.hpThresholdRatio &&
+      this.state !== 'phaseTransition'
+    ) {
       this.triggerPhase2(playerSnapshot.position);
       return;
     }
@@ -1614,7 +1622,13 @@ export class BossCharacter {
       this.group.rotation.y = Math.atan2(-dx, -dz);
     }
 
-    this.playAction('taunt_battlecry', 0.25, THREE.LoopOnce, true, 1.0);
+    this.playAction(
+      'taunt_battlecry',
+      BOSS_ATTACK_CONFIG.phase2Roar.fadeInDurationSec,
+      THREE.LoopOnce,
+      true,
+      BOSS_ATTACK_CONFIG.phase2Roar.playbackSpeed,
+    );
   }
 
   public getLeftHandGripDistance(): number {

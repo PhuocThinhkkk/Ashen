@@ -28,6 +28,7 @@ import { RoarShockwaveVFX } from '../vfx/RoarShockwaveVFX';
 import { VFXTextureFactory } from '../vfx/VFXTextureFactory';
 import { SettingsManager } from './SettingsManager';
 import type { ActiveVFXCounts } from './PerformanceProfiler';
+import { BOSS_BLADE_TRAIL_CONFIG } from '../config/bossAttackConfig';
 
 export class VFXSystem {
   public readonly scene: THREE.Scene;
@@ -49,7 +50,7 @@ export class VFXSystem {
   // Dynamic Bone-Tracked Blade Trail Pool
   private bladeTrailPool: DynamicWeaponTrail[] = [];
   private bladeTrailIndex = 0;
-  private readonly bladeTrailPoolSize = 6;
+  private readonly bladeTrailPoolSize = BOSS_BLADE_TRAIL_CONFIG.poolSize;
   private readonly activeOwnerTrails = new Map<string, DynamicWeaponTrail>();
 
   // Foot Dust Kickup Pool (three.quarks)

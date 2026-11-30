@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BOSS_BLADE_TRAIL_CONFIG } from '../config/bossAttackConfig';
 
 export interface SlashArcOptions {
   color?: number | string | THREE.Color;
@@ -327,11 +328,12 @@ export class DynamicWeaponTrail {
   public recording = false;
   public ownerKey = '';
 
-  private readonly maxRawSamples = 20;
-  private readonly subdivisions = 3;
-  private readonly maxVertPairs = (20 - 1) * 3 + 1;
-  private readonly maxSampleAge = 0.22;
-  private readonly fadeOutDuration = 0.18;
+  private readonly maxRawSamples = BOSS_BLADE_TRAIL_CONFIG.maxRawSamples;
+  private readonly subdivisions = BOSS_BLADE_TRAIL_CONFIG.subdivisions;
+  private readonly maxVertPairs =
+    (BOSS_BLADE_TRAIL_CONFIG.maxRawSamples - 1) * BOSS_BLADE_TRAIL_CONFIG.subdivisions + 1;
+  private readonly maxSampleAge = BOSS_BLADE_TRAIL_CONFIG.maxSampleAgeSec;
+  private readonly fadeOutDuration = BOSS_BLADE_TRAIL_CONFIG.fadeOutDurationSec;
 
   private rawSamples: BladeSample[] = [];
   private fadeTimer = 0;

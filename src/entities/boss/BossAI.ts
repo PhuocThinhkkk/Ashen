@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BOSS_ATTACKS, type AttackDefinition } from '../../combat/FrameCombat';
+import { BOSS_ATTACK_CONFIG } from '../../config/bossAttackConfig';
 import type { BossCharacter, BossDodgeDirection } from '../BossCharacter';
 
 /**
@@ -11,14 +12,14 @@ import type { BossCharacter, BossDodgeDirection } from '../BossCharacter';
 export const BOSS_CONFIG = {
   // 1. Forward Walk & Sprint / Approach Speeds (m/s)
   approachSpeedPhase1: 2.2,
-  approachSpeedPhase2: 3.2,
+  approachSpeedPhase2: BOSS_ATTACK_CONFIG.phase2.approachSpeed,
   runSpeedPhase1: 4.5,
-  runSpeedPhase2: 5.5,
+  runSpeedPhase2: BOSS_ATTACK_CONFIG.phase2.runSpeed,
   runThresholdDist: 6.8,
 
   // 2. Lateral Strafe / Circling Speeds (m/s)
   strafeSpeedPhase1: 1.4,
-  strafeSpeedPhase2: 2.0,
+  strafeSpeedPhase2: BOSS_ATTACK_CONFIG.phase2.strafeSpeed,
 
   // 3. Rotation & Tracking Speed (degrees per second)
   turnRateDegreesPerSec: 125, // 125 deg/sec agile Souls-boss angular tracking
@@ -26,37 +27,38 @@ export const BOSS_CONFIG = {
 
   // 4. Attack Animation Speed Multipliers
   attackSpeedPhase1: 1.0,
-  attackSpeedPhase2: 1.12, // Phase 2 attacks execute slightly faster while retaining heavy Souls weight
+  attackSpeedPhase2: BOSS_ATTACK_CONFIG.phase2.attackSpeedMultiplier, // Phase 2 attacks execute slightly faster while retaining heavy Souls weight
 
   // 5. Preferred Orbit Distance (meters)
   preferredOrbitRadius: 5.5,
 
   // 6. Heavy Jump Attack Speeds (m/s)
-  jumpRunStartSpeed: 2.2, // Run-up acceleration start (m/s)
-  jumpRunEndSpeed: 5.0,   // Run-up acceleration peak (m/s)
-  jumpLeapSpeed: 9.32,    // Airborne forward leap speed (m/s)
-  jumpMinDistance: 2.8,   // Minimum jump leap distance for close-mid jump slams (m)
-  jumpAirSteerStartFrame: 56, // Airborne steering window start frame
-  jumpAirSteerEndFrame: 85,   // Airborne steering locks before descent/slam (~0.35s read window)
-  jumpAirMaxSteerDeg: 50,     // Max cumulative airborne yaw adjustment (degrees)
-  jumpAirTurnRateDegPerSec: 120,
-  jumpSlamAoeRadius: 2.6,     // Ground slam shockwave AoE radius (meters)
-  jumpSlamForwardOffset: 2.05,// Fallback forward slam center offset (meters)
+  jumpRunStartSpeed: BOSS_ATTACK_CONFIG.jump.runStartSpeed, // Run-up acceleration start (m/s)
+  jumpRunEndSpeed: BOSS_ATTACK_CONFIG.jump.runEndSpeed,     // Run-up acceleration peak (m/s)
+  jumpLeapSpeed: BOSS_ATTACK_CONFIG.jump.leapSpeed,         // Airborne forward leap speed (m/s)
+  jumpMinDistance: BOSS_ATTACK_CONFIG.jump.minLeapDistance, // Old: 2.8 -> New: 4.2 (1.5x reach)
+  jumpAirSteerStartFrame: BOSS_ATTACK_CONFIG.jump.airSteerStartFrame, // Airborne steering window start frame
+  jumpAirSteerEndFrame: BOSS_ATTACK_CONFIG.jump.airSteerEndFrame,     // Airborne steering locks before descent/slam (~0.35s read window)
+  jumpAirMaxSteerDeg: BOSS_ATTACK_CONFIG.jump.airMaxSteerDeg,         // Max cumulative airborne yaw adjustment (degrees)
+  jumpAirTurnRateDegPerSec: BOSS_ATTACK_CONFIG.jump.airTurnRateDegPerSec,
+  jumpSlamAoeRadius: BOSS_ATTACK_CONFIG.jump.slamAoeRadius,     // Ground slam shockwave AoE radius (meters)
+  jumpSlamForwardOffset: BOSS_ATTACK_CONFIG.jump.slamForwardOffset,// Fallback forward slam center offset (meters)
   approachPreferredDist: 2.65,// Close within true blade reach before melee swings
 
-  // 7. Forward Lunge Impulses per Attack (meters) - locked to 0 for stationary non-jump attacks
+  // 7. Forward Lunge Impulses per Attack (meters)
   impulses: {
     combo: 0.0,
-    jump: 6.2,
+    jump: BOSS_ATTACK_CONFIG.jump.maxLeapDistance, // Old: 6.2 -> New: 9.3 (1.5x reach)
+    slide: BOSS_ATTACK_CONFIG.slide.distance,
     downward: 0.0,
     spin360: 0.0,
     kick: 0.0,
   },
 
   // 8. Heal Punish Behavior (punish player healing with jump slam when within valid jump range)
-  punishHealWithJump: true,
-  jumpPunishMinRange: 2.8,
-  jumpPunishMaxRange: 8.2,
+  punishHealWithJump: BOSS_ATTACK_CONFIG.jump.punishHeal,
+  jumpPunishMinRange: BOSS_ATTACK_CONFIG.jump.punishMinRange, // Old: 2.8 -> New: 4.2 (1.5x)
+  jumpPunishMaxRange: BOSS_ATTACK_CONFIG.jump.punishMaxRange, // Old: 8.2 -> New: 12.3 (1.5x)
 
   // 9. Malenia-Style Directional Jump Reposition Configuration
   repositionCooldownPhase1: 4.5,
@@ -229,10 +231,17 @@ export class BossAI {
     this.jumpAirSteerAccumRad = 0;
     this.hasPerformedAttackSinceJump = true;
 
-    const speedMod = b.isPhase2 ? BOSS_CONFIG.attackSpeedPhase2 : BOSS_CONFIG.attackSpeedPhase1;
+    const speedMod = this.getAttackPlaybackSpeed(attack);
     const clipName = attack.animationClip || 'attack_heavy';
-    // Play boss attack clips at true 1.0x raw speed in Phase 1 (1.12x in Phase 2) so swing angles & pacing match raw Mixamo timing
+    // Play boss attack clips scaled by phase speed and per-attack tuning (e.g., slower weightier slide)
     b.startAttackAction(clipName, speedMod);
+  }
+
+  private getAttackPlaybackSpeed(attack: AttackDefinition | null): number {
+    const baseSpeed = this.boss.isPhase2 ? BOSS_CONFIG.attackSpeedPhase2 : BOSS_CONFIG.attackSpeedPhase1;
+    const clipScale =
+      attack?.animationClip === 'attack_slide' ? BOSS_ATTACK_CONFIG.slide.playbackSpeedScale : 1.0;
+    return baseSpeed * clipScale;
   }
 
   public canTriggerRepositionJump(): boolean {
@@ -412,12 +421,14 @@ export class BossAI {
       // Close range (within actual blade reach): swift light slash, kick, or combo (combo weight reduced in Phase 2)
       b.stateTimer = 0;
       const roll = Math.random();
+      const slideCutoff = 1.0 - BOSS_ATTACK_CONFIG.phase2.comboOpenerWeight;
+      const kickCutoff = slideCutoff - BOSS_ATTACK_CONFIG.slide.closeIdleWeight;
       const opener = b.isPhase2
         ? roll < 0.45
           ? BOSS_ATTACKS.light
-          : roll < 0.75
+          : roll < kickCutoff
             ? BOSS_ATTACKS.kick
-            : roll < 0.90
+            : roll < slideCutoff
               ? BOSS_ATTACKS.slide
               : BOSS_ATTACKS.combo
         : roll < 0.34
@@ -427,7 +438,7 @@ export class BossAI {
             : BOSS_ATTACKS.combo;
       const followup = b.isPhase2 && Math.random() < 0.5 ? BOSS_ATTACKS.spin360 : BOSS_ATTACKS.downward;
       this.queueCombo(opener, followup);
-    } else if (dist <= 6.8) {
+    } else if (dist <= BOSS_ATTACK_CONFIG.jump.midRangeMaxDist) {
       // Mid range: tactical surprise jump / flank reposition, Leaping Wrath slam, or approach
       b.stateTimer = 0;
       if (
@@ -440,7 +451,7 @@ export class BossAI {
         this.triggerRepositionJump(playerPos, arena, arenaRadius, intent);
         return;
       }
-      if (Math.random() < 0.30) {
+      if (Math.random() < BOSS_ATTACK_CONFIG.jump.midRangeTriggerChance) {
         this.startAttack(BOSS_ATTACKS.jump);
       } else {
         this.pushSubgoal({
@@ -451,7 +462,7 @@ export class BossAI {
         });
       }
     } else {
-      // Long range (> 6.8m): deliberate observation & turn alignment before sprinting or leaping
+      // Long range: deliberate observation & turn alignment before sprinting or leaping
       b.stateTimer += dt;
       b.state = 'idle';
       b.faceTarget(playerPos, this.maxTurnRate, dt, false);
@@ -459,7 +470,7 @@ export class BossAI {
       const idleLimit = b.isPhase2 ? 0.45 : 0.75;
       if (b.stateTimer >= idleLimit) {
         b.stateTimer = 0;
-        if (Math.random() < 0.28) {
+        if (Math.random() < BOSS_ATTACK_CONFIG.jump.longRangeTriggerChance) {
           this.startAttack(BOSS_ATTACKS.jump);
         } else {
           this.pushSubgoal({
@@ -545,12 +556,14 @@ export class BossAI {
           if (this.isFacingTarget(player.position, 0.42)) {
             this.goalStack.pop();
             const roll = Math.random();
+            const slideCutoff = 1.0 - BOSS_ATTACK_CONFIG.phase2.comboOpenerWeight;
+            const kickCutoff = slideCutoff - BOSS_ATTACK_CONFIG.slide.closeStrafeWeight;
             const opener = b.isPhase2
               ? roll < 0.45
                 ? BOSS_ATTACKS.light
-                : roll < 0.75
+                : roll < kickCutoff
                   ? BOSS_ATTACKS.kick
-                  : roll < 0.90
+                  : roll < slideCutoff
                     ? BOSS_ATTACKS.slide
                     : BOSS_ATTACKS.combo
               : roll < 0.36
@@ -687,7 +700,9 @@ export class BossAI {
         b.faceTarget(player.position, this.maxTurnRate, dt, true);
 
         const dist = b.distanceTo(player.position);
-        const sprintThreshold = b.isPhase2 ? 4.0 : BOSS_CONFIG.runThresholdDist;
+        const sprintThreshold = b.isPhase2
+          ? BOSS_ATTACK_CONFIG.phase2.sprintThresholdDist
+          : BOSS_CONFIG.runThresholdDist;
         const shouldSprint = dist > sprintThreshold;
         const speed = shouldSprint
           ? b.isPhase2
@@ -707,14 +722,21 @@ export class BossAI {
         // Gap-Closing Running Combos:
         // When closing in while sprinting and facing the player, smoothly commit into running combo:
         if ((shouldSprint || b.isPhase2) && activeSubgoal.timer >= 0.28 && this.isFacingTarget(player.position, 0.48)) {
-          // 1. Run -> Slide Attack Combo at mid/close-mid range (~3.8m to 6.2m)
-          if (dist <= 6.2 && dist >= 3.8) {
+          // 1. Run -> Slide Attack Combo at mid/close-mid range
+          if (
+            dist <= BOSS_ATTACK_CONFIG.slide.approachMaxDist &&
+            dist >= BOSS_ATTACK_CONFIG.slide.approachMinDist
+          ) {
             this.goalStack.pop();
             this.startAttack(BOSS_ATTACKS.slide);
             return;
           }
-          // 2. Run -> Jump Attack Combo at mid/long range (~5.5m to 8.2m)
-          if (dist <= 8.2 && dist >= 5.5 && Math.random() < 0.35) {
+          // 2. Run -> Jump Attack Combo at extended mid/long range (1.5x reach)
+          if (
+            dist <= BOSS_ATTACK_CONFIG.jump.approachMaxRange &&
+            dist >= BOSS_ATTACK_CONFIG.jump.approachMinRange &&
+            Math.random() < BOSS_ATTACK_CONFIG.jump.approachTriggerChance
+          ) {
             this.goalStack.pop();
             this.startAttack(BOSS_ATTACKS.jump);
             return;
@@ -757,7 +779,7 @@ export class BossAI {
             } else if (dist > 3.6) {
               if (this.canTriggerRepositionJump() && Math.random() < 0.35) {
                 this.triggerRepositionJump(player.position, arena, arenaRadius, 'engage');
-              } else if (Math.random() < 0.55) {
+              } else if (Math.random() < BOSS_ATTACK_CONFIG.slide.approachFinishWeight) {
                 this.startAttack(BOSS_ATTACKS.slide);
               } else {
                 this.startAttack(BOSS_ATTACKS.jump);
@@ -829,7 +851,7 @@ export class BossAI {
     }
 
     b.attackTimer += dt;
-    const speedMod = b.isPhase2 ? BOSS_CONFIG.attackSpeedPhase2 : BOSS_CONFIG.attackSpeedPhase1;
+    const speedMod = this.getAttackPlaybackSpeed(b.currentAttack);
     const startup = b.currentAttack.startup / speedMod;
     const active = b.currentAttack.active / speedMod;
     const recovery = b.currentAttack.recovery / speedMod;
@@ -926,7 +948,8 @@ export class BossAI {
       // Check if stack is now empty (combo finished)
       if (this.goalStack.length === 0) {
         this.attackCooldown = b.isPhase2
-          ? 0.9 + Math.random() * 0.7 // 0.9s–1.6s relentless aggression in Phase 2
+          ? BOSS_ATTACK_CONFIG.phase2.attackCooldownMin +
+            Math.random() * BOSS_ATTACK_CONFIG.phase2.attackCooldownRange
           : 1.8 + Math.random() * 1.4; // 1.8s–3.2s breathing room in Phase 1
         this.pushSubgoal({
           type: 'STRAFE_INSPECT',
@@ -1297,7 +1320,7 @@ export class BossAI {
     // so mid-range jumps drop the slam (~2.0m ahead) onto the player rather than overshooting.
     if (this.adaptJumpDistanceToTarget && frame <= BOSS_CONFIG.jumpAirSteerEndFrame) {
       const dist = b.distanceTo(playerPos);
-      kc?.setJumpTargetDistance?.(dist - 1.9);
+      kc?.setJumpTargetDistance?.(dist - BOSS_ATTACK_CONFIG.jump.landingOffsetFromTarget);
     }
 
     // Airborne micro-steering (f56..f85): smoothly adjust landing heading up to ±50 deg,
@@ -1338,6 +1361,7 @@ export class BossAI {
 
   public updatePhaseTransition(dt: number, playerPos?: THREE.Vector3): void {
     const b = this.boss;
+    const roarCfg = BOSS_ATTACK_CONFIG.phase2Roar;
     b.stateTimer += dt;
     this.isAttackActiveFrames = false;
     if (playerPos) {
@@ -1345,11 +1369,11 @@ export class BossAI {
     }
     b.telegraphGlow = Math.sin(b.stateTimer * 8.0) * 0.5 + 0.5;
 
-    // Exact-frame roar shockwave trigger at frame 15 (~0.48s at 30fps)
-    if (b.stateTimer >= 0.48 && !b.hasTriggeredRoarShockwave) {
+    // Exact-frame roar shockwave trigger at frame 15 (~0.48s at 1.0x -> 0.64s at 0.75x)
+    if (b.stateTimer >= roarCfg.roarBurstTimeSec && !b.hasTriggeredRoarShockwave) {
       b.hasTriggeredRoarShockwave = true;
       b.weapon.enablePhase2LightningFlame();
-      b.vfxSystem?.spawnRoarShockwave(b.position, 12.0);
+      b.vfxSystem?.spawnRoarShockwave(b.position, roarCfg.maxRadius);
       b.onRoarShockwave?.(b.position);
 
       if (playerPos) {
@@ -1361,31 +1385,35 @@ export class BossAI {
         } else {
           knockbackDir.set(0, 0, 1);
         }
-        const maxRoarRadius = 12.0;
+        const maxRoarRadius = roarCfg.maxRadius;
         if (dist <= maxRoarRadius) {
           const falloff = 1.0 - Math.min(1.0, dist / maxRoarRadius);
-          const force = 14.0 * (0.35 + 0.65 * falloff);
+          const force =
+            roarCfg.knockbackMaxForce *
+            (roarCfg.knockbackMinFactor + roarCfg.knockbackFalloffWeight * falloff);
           b.onRoarKnockback?.(knockbackDir, force, dist);
         }
       }
     }
 
-    if (b.stateTimer >= 1.72) {
-      (b as any).beginRecoveryBlendToIdle?.(0.36);
+    if (b.stateTimer >= roarCfg.recoveryBlendStartSec) {
+      (b as any).beginRecoveryBlendToIdle?.(roarCfg.recoveryBlendFadeSec);
     }
-    if (b.stateTimer >= 2.08) {
+    if (b.stateTimer >= roarCfg.totalDurationSec) {
       b.state = 'idle';
       b.stateTimer = 0;
       b.telegraphGlow = 0;
       this.clearGoalStack();
-      this.attackCooldown = 0.9;
+      this.attackCooldown = roarCfg.postRoarAttackCooldown;
       this.pushSubgoal({
         type: 'APPROACH',
-        duration: 2.5,
+        duration: BOSS_ATTACK_CONFIG.phase2.postRoarApproachDuration,
         timer: 0,
         preferredDistance: BOSS_CONFIG.approachPreferredDist,
       });
-      (b as any).returnToLocomotion ? (b as any).returnToLocomotion(0.34) : b.playAction('idle', 0.34);
+      (b as any).returnToLocomotion
+        ? (b as any).returnToLocomotion(roarCfg.exitBlendFadeSec)
+        : b.playAction('idle', roarCfg.exitBlendFadeSec);
     }
   }
 

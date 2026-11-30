@@ -1,4 +1,5 @@
 import { DODGE_CONFIG } from './KinematicData';
+import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
 
 export interface AttackDefinition {
   name: string;
@@ -143,9 +144,9 @@ export const BOSS_ATTACKS: Record<string, AttackDefinition> = {
     damage: 52,
     poiseDamage: 65,
     staminaCost: 0,
-    range: 6.0,
+    range: BOSS_ATTACK_CONFIG.jump.combatRange,
     arcAngle: Math.PI * 0.65,
-    forwardImpulse: 6.2,
+    forwardImpulse: BOSS_ATTACK_CONFIG.jump.maxLeapDistance,
     isHeavy: true,
     animationClip: 'attack_jump',
   },
@@ -187,7 +188,7 @@ export const BOSS_ATTACKS: Record<string, AttackDefinition> = {
     staminaCost: 0,
     range: 5.5,
     arcAngle: Math.PI * 0.70,
-    forwardImpulse: 4.8,
+    forwardImpulse: BOSS_ATTACK_CONFIG.slide.distance,
     isHeavy: false,
     animationClip: 'attack_slide',
   },

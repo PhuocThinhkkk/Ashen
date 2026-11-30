@@ -5,6 +5,7 @@ import {
   type KinematicPhaseType,
 } from './KinematicData';
 import { ModelLoader } from '../utils/ModelLoader';
+import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
 import { BOSS_CONFIG } from '../entities/boss/BossAI';
 
 export interface KinematicEventCallbacks {
@@ -38,7 +39,7 @@ export class KinematicCombatController {
   // Root Motion extraction
   public pendingRootMotionDelta = new THREE.Vector3();
   public currentDodgeHeight = 0;
-  private jumpTargetDistance = BOSS_CONFIG.impulses.jump;
+  private jumpTargetDistance: number = BOSS_CONFIG.impulses.jump;
   private dodgeTargetDistance = 5.0;
   private dodgeTargetHeight = 1.15;
   private readonly dodgeWorldDirection = new THREE.Vector3(0, 0, -1);
@@ -326,8 +327,8 @@ export class KinematicCombatController {
         ).normalize();
 
         const deltaDist =
-          this.evalSlideDisplacement(time, cfg, 4.8) -
-          this.evalSlideDisplacement(prevAnimTime, cfg, 4.8);
+          this.evalSlideDisplacement(time, cfg, BOSS_ATTACK_CONFIG.slide.distance) -
+          this.evalSlideDisplacement(prevAnimTime, cfg, BOSS_ATTACK_CONFIG.slide.distance);
         if (deltaDist > 0) {
           this.pendingRootMotionDelta.addScaledVector(forward, deltaDist);
         }
@@ -359,7 +360,7 @@ export class KinematicCombatController {
   private evalJumpDisplacement(
     animTimeSec: number,
     cfg: KinematicActionConfig,
-    targetDistance = BOSS_CONFIG.impulses.jump,
+    targetDistance: number = BOSS_CONFIG.impulses.jump,
   ): number {
     const windupPhase = cfg.phases.find((p) => p.type === 'Windup');
     const airbornePhase = cfg.phases.find((p) => p.type === 'Airborne');
@@ -397,11 +398,11 @@ export class KinematicCombatController {
   public evalSlideDisplacement(
     animTimeSec: number,
     cfg?: KinematicActionConfig,
-    targetDistance = 4.8,
+    targetDistance: number = BOSS_ATTACK_CONFIG.slide.distance,
   ): number {
     const fps = cfg?.fps || 60;
-    const startT = 4 / fps;
-    const endT = 44 / fps;
+    const startT = BOSS_ATTACK_CONFIG.slide.displacementStartFrame / fps;
+    const endT = BOSS_ATTACK_CONFIG.slide.displacementEndFrame / fps;
     const dur = Math.max(1e-4, endT - startT);
     const u = THREE.MathUtils.clamp((animTimeSec - startT) / dur, 0, 1);
     const progress = Math.sin(u * (Math.PI / 2));
