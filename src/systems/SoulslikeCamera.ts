@@ -25,11 +25,11 @@ const DEFAULT_CONFIG: CameraConfig = {
  * Lowering focus/camera height and downward pitch keeps the player fully visible above the bottom viewport edge.
  */
 export const LOCK_ON_CAMERA_OFFSETS = Object.freeze({
-  playerFocusWeight: 0.74,   // Was 0.65 (reduces forward drift so player stays lower-center in frame)
-  targetFocusWeight: 0.26,   // Was 0.35
-  focusHeightOffset: 0.95,   // Was 1.35
+  playerFocusWeight: 0.7,   // Was 0.65 (reduces forward drift so player stays lower-center in frame)
+  targetFocusWeight: 0.3,   // Was 0.35
+  focusHeightOffset: 1.3,   // Was 1.35
   cameraHeightOffset: -0.20, // Lowers camera elevation during lock-on relative to spherical orbit
-  pitch: 0.18,               // Was 0.28 (~10.3 deg downward instead of ~16 deg)
+  pitch: 0.25,               // Was 0.28 (~10.3 deg downward instead of ~16 deg)
   lookAtPitchBiasY: -0.05,   // Slight downward look-at bias so player stays comfortably inside bottom margin
   baseDistance: 4.5,         // Was 4.2
   distanceRangeScale: 0.24,  // Was 0.22
