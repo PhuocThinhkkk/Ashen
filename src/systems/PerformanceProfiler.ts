@@ -15,7 +15,9 @@ export interface FrameSample {
   frameTimeMs: number;
   cpuTimeMs: number;
   renderTimeMs: number;
+  wallIntervalMs: number;
   fps: number;
+  wallFps: number;
   event?: string;
   eventDetails?: Record<string, unknown>;
 }
@@ -23,6 +25,8 @@ export interface FrameSample {
 export interface ProfilerSnapshot {
   fps: number;
   avgFps: number;
+  wallFps: number;
+  avgWallFps: number;
   frameTimeMs: number;
   avgFrameTimeMs: number;
   onePercentLowFps: number;
@@ -43,20 +47,24 @@ export interface ProfilerSnapshot {
 export class PerformanceProfiler {
   private static instance: PerformanceProfiler | null = null;
 
-  // Frame timing buffers
+  // Frame timing circular buffers (zero-shift fixed typed arrays)
   private readonly bufferSize = 180; // 3 seconds @ 60fps
-  private readonly frameTimes: number[] = [];
-  private readonly cpuTimes: number[] = [];
-  private readonly renderTimes: number[] = [];
+  private readonly frameTimes = new Float64Array(180);
+  private readonly wallIntervals = new Float64Array(180);
+  private ringCount = 0;
+  private ringIndex = 0;
 
   // Frame timestamps
   private frameCount = 0;
   private frameStartTime = 0;
   private updateEndTime = 0;
+  private lastEndTime = 0;
 
   // Real-time snapshot metrics
   private currentFps = 60;
   private avgFps = 60;
+  private currentWallFps = 60;
+  private avgWallFps = 60;
   private currentFrameTimeMs = 16.6;
   private avgFrameTimeMs = 16.6;
   private currentCpuTimeMs = 0;
@@ -96,6 +104,8 @@ export class PerformanceProfiler {
     this.frameCount++;
     const now = performance.now();
     this.frameStartTime = now;
+    // Reset updateEndTime so 0-substep frames record 0ms simulation CPU instead of stale timestamps
+    this.updateEndTime = now;
   }
 
   public markUpdateEnd(): void {
@@ -103,32 +113,33 @@ export class PerformanceProfiler {
   }
 
   /**
-   * [Purpose]: Concludes frame telemetry sampling, recording CPU/render times, 1% low FPS, and WebGL draw calls.
+   * [Purpose]: Concludes frame telemetry sampling, recording CPU/render times, wall-clock FPS, 1% low FPS, and WebGL draw calls.
    * @condition Called at the very end of each animation loop frame after renderer.render completes.
    * @param renderer Optional WebGLRenderer for draw call inspection; activeCounts Optional VFX particle metrics.
    * @returns Void; records rolling buffer metrics, updates spike counters, and pushes data to telemetry overlay.
    */
   public endFrame(renderer?: THREE.WebGLRenderer, activeCounts?: ActiveVFXCounts): void {
     const now = performance.now();
+    const start = this.frameStartTime > 0 ? this.frameStartTime : now;
 
-    const totalFrameTime = Math.max(0.001, now - this.frameStartTime);
-    const cpuTime = Math.max(0, this.updateEndTime - this.frameStartTime);
-    const renderTime = Math.max(0, now - this.updateEndTime);
+    const totalFrameTime = Math.max(0.001, now - start);
+    const cpuTime = Math.max(0, this.updateEndTime - start);
+    const renderTime = Math.max(0, now - Math.max(start, this.updateEndTime));
+    const wallInterval = this.lastEndTime > 0 ? Math.max(0.1, now - this.lastEndTime) : totalFrameTime;
+    this.lastEndTime = now;
 
     this.currentFrameTimeMs = totalFrameTime;
     this.currentCpuTimeMs = cpuTime;
     this.currentRenderTimeMs = renderTime;
     this.currentFps = Math.min(999, Math.round(1000 / totalFrameTime));
+    this.currentWallFps = Math.min(999, Math.round(1000 / wallInterval));
 
-    // Maintain circular buffers
-    this.frameTimes.push(totalFrameTime);
-    this.cpuTimes.push(cpuTime);
-    this.renderTimes.push(renderTime);
-
-    if (this.frameTimes.length > this.bufferSize) {
-      this.frameTimes.shift();
-      this.cpuTimes.shift();
-      this.renderTimes.shift();
+    // Maintain O(1) circular buffers
+    this.frameTimes[this.ringIndex] = totalFrameTime;
+    this.wallIntervals[this.ringIndex] = wallInterval;
+    this.ringIndex = (this.ringIndex + 1) % this.bufferSize;
+    if (this.ringCount < this.bufferSize) {
+      this.ringCount++;
     }
 
     // Spike counters
@@ -140,17 +151,20 @@ export class PerformanceProfiler {
     }
 
     // Averages and 1% low calculations (calculated every 4 frames to avoid overhead)
-    if (this.frameCount % 4 === 0 && this.frameTimes.length > 0) {
-      const len = this.frameTimes.length;
-      let sum = 0;
+    if (this.frameCount % 4 === 0 && this.ringCount > 0) {
+      const len = this.ringCount;
+      let sumWork = 0;
+      let sumWall = 0;
       this.sortBuffer.length = len;
       for (let i = 0; i < len; i++) {
         const val = this.frameTimes[i];
-        sum += val;
+        sumWork += val;
+        sumWall += this.wallIntervals[i];
         this.sortBuffer[i] = val;
       }
-      this.avgFrameTimeMs = sum / len;
+      this.avgFrameTimeMs = sumWork / len;
       this.avgFps = Math.round(1000 / this.avgFrameTimeMs);
+      this.avgWallFps = Math.min(999, Math.round(1000 / Math.max(0.1, sumWall / len)));
 
       // 1% Low: 99th percentile frame duration (in-place sort on reused scratch buffer)
       this.sortBuffer.sort((a, b) => a - b);
@@ -179,7 +193,9 @@ export class PerformanceProfiler {
         frameTimeMs: totalFrameTime,
         cpuTimeMs: cpuTime,
         renderTimeMs: renderTime,
+        wallIntervalMs: wallInterval,
         fps: this.currentFps,
+        wallFps: this.currentWallFps,
       };
 
       if (this.pendingEvent) {
@@ -221,9 +237,8 @@ export class PerformanceProfiler {
   public clearStats(): void {
     this.spikeCount25ms = 0;
     this.spikeCount33ms = 0;
-    this.frameTimes.length = 0;
-    this.cpuTimes.length = 0;
-    this.renderTimes.length = 0;
+    this.ringCount = 0;
+    this.ringIndex = 0;
     this.sortBuffer.length = 0;
     this.recordedSamples = [];
   }
@@ -243,6 +258,8 @@ export class PerformanceProfiler {
     return {
       fps: this.currentFps,
       avgFps: this.avgFps,
+      wallFps: this.currentWallFps,
+      avgWallFps: this.avgWallFps,
       frameTimeMs: Math.round(this.currentFrameTimeMs * 10) / 10,
       avgFrameTimeMs: Math.round(this.avgFrameTimeMs * 10) / 10,
       onePercentLowFps: this.currentOnePercentLowFps,
@@ -271,6 +288,7 @@ export class PerformanceProfiler {
       summary: {
         totalRecordedFrames: this.recordedSamples.length,
         averageFps: this.avgFps,
+        averageWallFps: this.avgWallFps,
         onePercentLowFps: this.currentOnePercentLowFps,
         spikesOver25ms: this.spikeCount25ms,
         spikesOver33ms: this.spikeCount33ms,
@@ -284,6 +302,7 @@ export class PerformanceProfiler {
         frameTimeMs: e.frameTimeMs,
         cpuTimeMs: e.cpuTimeMs,
         renderTimeMs: e.renderTimeMs,
+        wallFps: e.wallFps,
         details: e.eventDetails,
       })),
       recentSamples: this.recordedSamples.slice(-120),

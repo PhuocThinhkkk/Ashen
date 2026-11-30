@@ -11,6 +11,7 @@ export class Loop {
   constructor(
     private readonly update: (deltaSeconds: number, elapsedSeconds: number) => void,
     private readonly render: () => void,
+    private readonly onFrameStart?: () => void,
   ) {}
 
   start(): void {
@@ -37,6 +38,7 @@ export class Loop {
    */
   private readonly tick = (time: number) => {
     if (!this.running) return;
+    this.onFrameStart?.();
     const deltaSeconds = Math.min((time - this.lastTime) / 1000, 0.1);
     this.lastTime = time;
     this.accumulator += deltaSeconds;

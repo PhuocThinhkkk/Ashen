@@ -70,6 +70,7 @@ export class Game {
   private readonly loop = new Loop(
     (delta, elapsed) => this.update(delta, elapsed),
     () => this.render(),
+    () => this.profiler.beginFrame(),
   );
 
   private readonly combatInputs: CombatInputs = {
@@ -491,7 +492,6 @@ export class Game {
    * @returns Mutates entity positions, combat states, and advances profiler diagnostics.
    */
   private update(delta: number, elapsed: number): void {
-    this.profiler.beginFrame();
     this.frame += 1;
 
     if (this.pausedForScreenshot) {
