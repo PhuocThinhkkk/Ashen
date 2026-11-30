@@ -2,6 +2,25 @@ import * as THREE from 'three';
 import { BOSS_ATTACKS, type AttackDefinition } from '../../combat/FrameCombat';
 import { BOSS_ATTACK_CONFIG } from '../../config/bossAttackConfig';
 import type { BossCharacter, BossDodgeDirection } from '../BossCharacter';
+import { BossArenaNavHelper, type SmartJumpDirectionResult } from './ai/BossArenaNavHelper';
+import {
+  BossJumpAttackController,
+  BossMeleeAttackController,
+  BossPhase2RoarController,
+  BossSlideAttackController,
+  type BossAttackControllerHost,
+  type IBossAttackStateController,
+} from './attack/BossAttackControllers';
+
+// Module-level reusable scratch vectors for zero-allocation hot-loop kinematics & AI steering
+const _vFwd = new THREE.Vector3();
+const _vRight = new THREE.Vector3();
+const _vStrafe = new THREE.Vector3();
+const _vMoveStep = new THREE.Vector3();
+const _vRayOrigin = new THREE.Vector3();
+const _vFuturePos = new THREE.Vector3();
+const _vLaunchFwd = new THREE.Vector3();
+const _vLaunchRight = new THREE.Vector3();
 
 /**
  * ============================================================================
@@ -130,35 +149,37 @@ export interface PlayerCombatSnapshot {
   isStaggered: boolean;
 }
 
-export class BossAI {
+export class BossAI implements BossAttackControllerHost {
   public readonly boss: BossCharacter;
-  public goalStack: BossSubgoal[] = [];
-  public attackCooldown = 0;
-  public strafeDir: 1 | -1 = 1;
-  public isAttackActiveFrames = false;
-  public repositionCooldown = 0;
-  public recentHitTimestamps: number[] = [];
-  public flankExposureTimer = 0;
-  private elapsedClock = 0;
-  private lastJumpIntent: RepositionIntent = 'evade';
-  private repositionTimer = 0;
-  private repositionDuration = 0.8;
-  private hasPerformedAttackSinceJump = true;
+  public goalStack: BossSubgoal[];
+  public attackCooldown: number;
+  public strafeDir: 1 | -1;
+  public isAttackActiveFrames: boolean;
+  public repositionCooldown: number;
+  public recentHitTimestamps: number[];
+  public flankExposureTimer: number;
+  private elapsedClock: number;
+  private lastJumpIntent: RepositionIntent;
+  private repositionTimer: number;
+  private repositionDuration: number;
+  private hasPerformedAttackSinceJump: boolean;
 
-  private readonly raycaster = new THREE.Raycaster();
-  public readonly preferredOrbitRadius = BOSS_CONFIG.preferredOrbitRadius;
-  public readonly maxTurnRate = THREE.MathUtils.degToRad(BOSS_CONFIG.turnRateDegreesPerSec);
-  public adaptJumpDistanceToTarget = true;
-  private jumpAirSteerAccumRad = 0;
-  private isRadialClosing = false;
-  private isRadialBacking = false;
+  private readonly raycaster: THREE.Raycaster;
+  public readonly preferredOrbitRadius: number;
+  public readonly maxTurnRate: number;
+  public adaptJumpDistanceToTarget: boolean;
+  private isRadialClosing: boolean;
+  private isRadialBacking: boolean;
+
+  // Pre-instantiated single-responsibility attack & Phase 2 controllers (zero allocation on transition)
+  private readonly meleeAttackController: BossMeleeAttackController;
+  private readonly slideAttackController: BossSlideAttackController;
+  private readonly jumpAttackController: BossJumpAttackController;
+  private readonly phase2RoarController: BossPhase2RoarController;
+  private activeAttackController: IBossAttackStateController | null;
 
   constructor(boss: BossCharacter) {
     this.boss = boss;
-    this.attackCooldown = 0;
-  }
-
-  public reset(): void {
     this.goalStack = [];
     this.attackCooldown = 0;
     this.strafeDir = 1;
@@ -167,18 +188,86 @@ export class BossAI {
     this.recentHitTimestamps = [];
     this.flankExposureTimer = 0;
     this.elapsedClock = 0;
+    this.lastJumpIntent = 'evade';
     this.repositionTimer = 0;
     this.repositionDuration = 0.8;
     this.hasPerformedAttackSinceJump = true;
-    this.jumpAirSteerAccumRad = 0;
+
+    this.raycaster = new THREE.Raycaster();
+    this.preferredOrbitRadius = BOSS_CONFIG.preferredOrbitRadius;
+    this.maxTurnRate = THREE.MathUtils.degToRad(BOSS_CONFIG.turnRateDegreesPerSec);
+    this.adaptJumpDistanceToTarget = true;
     this.isRadialClosing = false;
     this.isRadialBacking = false;
+
+    this.meleeAttackController = new BossMeleeAttackController(this, FULL_BODY_EXEMPT_CLIPS);
+    this.slideAttackController = new BossSlideAttackController(this, FULL_BODY_EXEMPT_CLIPS);
+    this.jumpAttackController = new BossJumpAttackController(this, FULL_BODY_EXEMPT_CLIPS);
+    this.phase2RoarController = new BossPhase2RoarController(this, BOSS_CONFIG.approachPreferredDist);
+    this.activeAttackController = null;
+  }
+
+  public setActiveFrames(active: boolean): void {
+    this.isAttackActiveFrames = active;
+  }
+
+  public startPhaseTransition(): void {
+    this.activeAttackController = null;
+    this.phase2RoarController.enter();
+  }
+
+  public setPostComboCooldown(): void {
+    this.attackCooldown = this.boss.isPhase2
+      ? BOSS_ATTACK_CONFIG.phase2.attackCooldownMin +
+        Math.random() * BOSS_ATTACK_CONFIG.phase2.attackCooldownRange
+      : 1.8 + Math.random() * 1.4;
+    this.pushSubgoal({
+      type: 'STRAFE_INSPECT',
+      duration: Math.min(this.boss.isPhase2 ? 1.6 : 3.2, Math.max(0.9, this.attackCooldown)),
+      timer: 0,
+      strafeDir: Math.random() < 0.5 ? 1 : -1,
+    });
+  }
+
+  private resolveAttackController(attack: AttackDefinition | null): IBossAttackStateController {
+    const clip = attack?.animationClip;
+    if (clip === 'attack_jump') return this.jumpAttackController;
+    if (clip === 'attack_slide') return this.slideAttackController;
+    return this.meleeAttackController;
+  }
+
+  public reset(): void {
+    this.goalStack.length = 0;
+    this.attackCooldown = 0;
+    this.strafeDir = 1;
+    this.isAttackActiveFrames = false;
+    this.repositionCooldown = 0;
+    this.recentHitTimestamps.length = 0;
+    this.flankExposureTimer = 0;
+    this.elapsedClock = 0;
+    this.repositionTimer = 0;
+    this.repositionDuration = 0.8;
+    this.hasPerformedAttackSinceJump = true;
+    this.isRadialClosing = false;
+    this.isRadialBacking = false;
+    this.activeAttackController = null;
+  }
+
+  private compactRecentHitTimestamps(cutoff: number): void {
+    let writeIdx = 0;
+    for (let i = 0; i < this.recentHitTimestamps.length; i++) {
+      const ts = this.recentHitTimestamps[i];
+      if (ts >= cutoff) {
+        this.recentHitTimestamps[writeIdx++] = ts;
+      }
+    }
+    this.recentHitTimestamps.length = writeIdx;
   }
 
   public onDamaged(_damage: number, _poiseDamage: number): void {
     this.recentHitTimestamps.push(this.elapsedClock);
     const cutoff = this.elapsedClock - BOSS_CONFIG.repositionHitWindow;
-    this.recentHitTimestamps = this.recentHitTimestamps.filter((t) => t >= cutoff);
+    this.compactRecentHitTimestamps(cutoff);
   }
 
   public pushSubgoal(subgoal: BossSubgoal): void {
@@ -228,8 +317,11 @@ export class BossAI {
     b.hasTriggeredGroundSlam = false;
     b.telegraphGlow = 0;
     this.isAttackActiveFrames = false;
-    this.jumpAirSteerAccumRad = 0;
     this.hasPerformedAttackSinceJump = true;
+
+    const controller = this.resolveAttackController(attack);
+    this.activeAttackController = controller;
+    controller.enter(attack);
 
     const speedMod = this.getAttackPlaybackSpeed(attack);
     const clipName = attack.animationClip || 'attack_heavy';
@@ -237,7 +329,7 @@ export class BossAI {
     b.startAttackAction(clipName, speedMod);
   }
 
-  private getAttackPlaybackSpeed(attack: AttackDefinition | null): number {
+  public getAttackPlaybackSpeed(attack: AttackDefinition | null): number {
     const baseSpeed = this.boss.isPhase2 ? BOSS_CONFIG.attackSpeedPhase2 : BOSS_CONFIG.attackSpeedPhase1;
     const clipScale =
       attack?.animationClip === 'attack_slide' ? BOSS_ATTACK_CONFIG.slide.playbackSpeedScale : 1.0;
@@ -263,7 +355,7 @@ export class BossAI {
 
     const hitCutoff = this.elapsedClock - BOSS_CONFIG.repositionHitWindow;
     if (this.recentHitTimestamps.length > 0 && this.recentHitTimestamps[0] < hitCutoff) {
-      this.recentHitTimestamps = this.recentHitTimestamps.filter((t) => t >= hitCutoff);
+      this.compactRecentHitTimestamps(hitCutoff);
     }
 
     if (b.state === 'dead') {
@@ -310,7 +402,7 @@ export class BossAI {
       this.recentHitTimestamps.length >= BOSS_CONFIG.repositionHitBurstCount &&
       this.canTriggerRepositionJump()
     ) {
-      this.recentHitTimestamps = [];
+      this.recentHitTimestamps.length = 0;
       this.triggerRepositionJump(player.position, arena, arenaRadius, 'evade');
       return;
     }
@@ -380,7 +472,7 @@ export class BossAI {
     }
   }
 
-  private isFacingTarget(playerPos: THREE.Vector3, maxAngleRad = 0.38): boolean {
+  public isFacingTarget(playerPos: THREE.Vector3, maxAngleRad = 0.38): boolean {
     const b = this.boss;
     const dx = playerPos.x - b.group.position.x;
     const dz = playerPos.z - b.group.position.z;
@@ -587,9 +679,9 @@ export class BossAI {
           b.faceTarget(player.position, this.maxTurnRate, dt, false);
           if (dist < BOSS_CONFIG.minCombatSpacing) {
             const yaw = b.group.rotation.y;
-            const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+            _vFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
             const backSpeed = (b.isPhase2 ? BOSS_CONFIG.strafeSpeedPhase2 : BOSS_CONFIG.strafeSpeedPhase1) * 0.75;
-            b.group.position.addScaledVector(fwd, -backSpeed * dt);
+            b.group.position.addScaledVector(_vFwd, -backSpeed * dt);
             b.updateLocomotionWeights(dt, 0, -0.8);
           } else {
             b.updateLocomotionWeights(dt, 0, 0);
@@ -623,14 +715,13 @@ export class BossAI {
 
         const currentStrafeDir: 1 | -1 = activeSubgoal.strafeDir ?? this.strafeDir;
         const yaw = b.group.rotation.y;
-        const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
-        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
-        let strafeVec = right.clone().multiplyScalar(currentStrafeDir);
+        _vFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+        _vRight.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
+        _vStrafe.copy(_vRight).multiplyScalar(currentStrafeDir);
 
         // 3. Short raycaster (~2m) in active strafe direction every frame
-        const rayOrigin = b.group.position.clone();
-        rayOrigin.y = 1.0;
-        this.raycaster.set(rayOrigin, strafeVec.clone().normalize());
+        _vRayOrigin.set(b.group.position.x, 1.0, b.group.position.z);
+        this.raycaster.set(_vRayOrigin, _vStrafe);
         this.raycaster.far = 2.0;
 
         let hitWall = false;
@@ -643,8 +734,8 @@ export class BossAI {
         }
 
         // Boundary check against arena radius
-        const futurePos = b.group.position.clone().addScaledVector(strafeVec, 2.0);
-        if (futurePos.length() >= arenaRadius - b.radius - 0.5) {
+        _vFuturePos.copy(b.group.position).addScaledVector(_vStrafe, 2.0);
+        if (_vFuturePos.length() >= arenaRadius - b.radius - 0.5) {
           hitWall = true;
         }
 
@@ -652,7 +743,7 @@ export class BossAI {
           const inverted: 1 | -1 = currentStrafeDir === 1 ? -1 : 1;
           this.strafeDir = inverted;
           activeSubgoal.strafeDir = inverted;
-          strafeVec = right.clone().multiplyScalar(inverted);
+          _vStrafe.copy(_vRight).multiplyScalar(inverted);
 
           // If backed near a boundary while inspecting, hop cleanly toward open arena floor
           if (activeSubgoal.timer >= 0.70 && this.canTriggerRepositionJump() && !player.isHealing) {
@@ -676,11 +767,11 @@ export class BossAI {
         }
 
         const strafeSpeed = b.isPhase2 ? BOSS_CONFIG.strafeSpeedPhase2 : BOSS_CONFIG.strafeSpeedPhase1;
-        const moveStep = strafeVec.multiplyScalar(strafeSpeed);
+        _vMoveStep.copy(_vStrafe).multiplyScalar(strafeSpeed);
         if (radialFactor !== 0) {
-          moveStep.addScaledVector(fwd, radialFactor * (strafeSpeed * 0.65));
+          _vMoveStep.addScaledVector(_vFwd, radialFactor * (strafeSpeed * 0.65));
         }
-        b.group.position.addScaledVector(moveStep, dt);
+        b.group.position.addScaledVector(_vMoveStep, dt);
 
         // Smooth locomotion weight blending update
         b.updateLocomotionWeights(dt, activeSubgoal.strafeDir ?? this.strafeDir, radialFactor);
@@ -712,9 +803,9 @@ export class BossAI {
             ? BOSS_CONFIG.approachSpeedPhase2
             : BOSS_CONFIG.approachSpeedPhase1;
         const yaw = b.group.rotation.y;
-        const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+        _vFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
 
-        b.group.position.addScaledVector(fwd, speed * dt);
+        b.group.position.addScaledVector(_vFwd, speed * dt);
 
         // Blend smoothly between forward walk (1.0) and sprint run (2.0) when far away
         b.updateLocomotionWeights(dt, 0, shouldSprint ? 2.0 : 1.0);
@@ -842,123 +933,11 @@ export class BossAI {
     arena?: any,
     arenaRadius = 21.0,
   ): void {
-    const b = this.boss;
-    if (!b.currentAttack) {
-      b.state = 'idle';
-      this.isAttackActiveFrames = false;
-      b.endAttackAction();
-      return;
+    const controller = this.activeAttackController ?? this.resolveAttackController(this.boss.currentAttack);
+    if (this.activeAttackController !== controller) {
+      this.activeAttackController = controller;
     }
-
-    b.attackTimer += dt;
-    const speedMod = this.getAttackPlaybackSpeed(b.currentAttack);
-    const startup = b.currentAttack.startup / speedMod;
-    const active = b.currentAttack.active / speedMod;
-    const recovery = b.currentAttack.recovery / speedMod;
-
-    if (b.attackTimer < startup) {
-      b.state = 'windup';
-      this.isAttackActiveFrames = false;
-      const progress = b.attackTimer / startup;
-      b.telegraphGlow = progress;
-
-      if (b.currentAttack.animationClip === 'attack_jump') {
-        this.updateJumpTrackingAndRange(dt, playerPos);
-      }
-    } else if (b.attackTimer < startup + active) {
-      // Hitbox / active swing frame
-      if (b.state !== 'active') {
-        b.state = 'active';
-      }
-      b.telegraphGlow = 1.0;
-
-      if (b.currentAttack.animationClip && FULL_BODY_EXEMPT_CLIPS.has(b.currentAttack.animationClip)) {
-        // Jump / 360 Attack exception
-        this.isAttackActiveFrames = true;
-      } else {
-        this.isAttackActiveFrames = false;
-      }
-    } else if (b.attackTimer < startup + active + recovery) {
-      b.state = 'recovery';
-      b.telegraphGlow = Math.max(0, 1.0 - (b.attackTimer - startup - active) / (recovery * 0.5));
-      this.isAttackActiveFrames = false;
-      b.setTurnDirection?.(null);
-
-      // Blend smoothly from late recovery back into the 2-handed idle stance once follow-through finishes,
-      // unless a combo follow-up is ready to chain immediately at recovery end.
-      const recoveryElapsed = b.attackTimer - (startup + active);
-      const willCheckCombo =
-        this.goalStack.some((g) => g.type === 'COMBO_CHECK');
-      // If player rushes in swinging during late recovery, cancel out into a reactive evade jump
-      if (
-        !willCheckCombo &&
-        recoveryElapsed >= recovery * 0.55 &&
-        player?.isAttacking &&
-        b.distanceTo(playerPos) <= 2.85 &&
-        this.canTriggerRepositionJump()
-      ) {
-        this.triggerRepositionJump(playerPos, arena, arenaRadius, 'evade');
-        return;
-      }
-      if (!willCheckCombo && recoveryElapsed >= recovery * 0.55) {
-        (b as any).beginRecoveryBlendToIdle?.(Math.max(0.25, recovery * 0.45));
-      }
-    } else {
-      // Attack complete!
-      b.state = 'idle';
-      b.stateTimer = 0;
-      b.currentAttack = null;
-      b.telegraphGlow = 0;
-      this.isAttackActiveFrames = false;
-      b.setTurnDirection?.(null);
-
-      // Pop the completed ATTACK subgoal from the stack before deciding whether to chain or return to locomotion
-      const top = this.getCurrentSubgoal();
-      if (top && top.type === 'ATTACK') {
-        this.popSubgoal();
-      }
-
-      const nextGoal = this.getCurrentSubgoal();
-      if (nextGoal && nextGoal.type === 'COMBO_CHECK') {
-        const dist = b.distanceTo(playerPos);
-        const maxDist = nextGoal.maxDistance ?? 4.2;
-        if (dist <= maxDist) {
-          this.popSubgoal();
-          const followup = this.getCurrentSubgoal();
-          if (
-            followup &&
-            followup.type === 'ATTACK' &&
-            followup.attack &&
-            (followup.attack.animationClip === 'attack_360' || this.isFacingTarget(playerPos, 0.55))
-          ) {
-            // Direct smooth crossfade from Hit 1 recovery into Hit 2 windup without popping back to idle
-            this.startAttack(followup.attack);
-            return;
-          } else {
-            this.clearGoalStack();
-          }
-        } else {
-          this.clearGoalStack();
-        }
-      }
-
-      // Cross-fade smoothly back into locomotion blend layer
-      b.endAttackAction();
-
-      // Check if stack is now empty (combo finished)
-      if (this.goalStack.length === 0) {
-        this.attackCooldown = b.isPhase2
-          ? BOSS_ATTACK_CONFIG.phase2.attackCooldownMin +
-            Math.random() * BOSS_ATTACK_CONFIG.phase2.attackCooldownRange
-          : 1.8 + Math.random() * 1.4; // 1.8s–3.2s breathing room in Phase 1
-        this.pushSubgoal({
-          type: 'STRAFE_INSPECT',
-          duration: Math.min(b.isPhase2 ? 1.6 : 3.2, Math.max(0.9, this.attackCooldown)),
-          timer: 0,
-          strafeDir: Math.random() < 0.5 ? 1 : -1,
-        });
-      }
-    }
+    controller.update(dt, playerPos, player, arena, arenaRadius);
   }
 
   /**
@@ -971,171 +950,19 @@ export class BossAI {
     arenaRadius = 21.0,
     intent: RepositionIntent = 'evade',
     preferredSide?: 1 | -1,
-  ): { dir: BossDodgeDirection; worldMoveDir: THREE.Vector3; distance: number } {
-    const b = this.boss;
-    const bossPos = b.group.position;
-    const bRadius = b.radius ?? 1.1;
-    const toPlayer = playerPos.clone().sub(bossPos);
-    toPlayer.y = 0;
-    const dist = toPlayer.length();
-    const targetYaw =
-      dist > 1e-4 ? Math.atan2(-toPlayer.x, -toPlayer.z) : b.group.rotation.y;
-    const fwdToPlayer = new THREE.Vector3(-Math.sin(targetYaw), 0, -Math.cos(targetYaw)).normalize();
-    const rightToPlayer = new THREE.Vector3(Math.cos(targetYaw), 0, -Math.sin(targetYaw)).normalize();
-    const sideChoice: 1 | -1 = preferredSide ?? (this.strafeDir || 1);
-    const safeMaxR = arenaRadius - bRadius - 0.6;
-    const obstacles = arena?.getCollisionObstacles ? arena.getCollisionObstacles() : [];
-
-    // Compute which side player is currently relative to boss facing so flank escapes go opposite
-    const bossRight = new THREE.Vector3(
-      Math.cos(b.group.rotation.y),
-      0,
-      -Math.sin(b.group.rotation.y),
-    ).normalize();
-    const playerSideDot = dist > 1e-4 ? toPlayer.clone().normalize().dot(bossRight) : 0;
-
-    const candidates: Array<{
-      dir: BossDodgeDirection;
-      worldMoveDir: THREE.Vector3;
-      distance: number;
-      baseScore: number;
-    }> = [
-      {
-        dir: 'back',
-        worldMoveDir: fwdToPlayer.clone().negate(),
-        distance: BOSS_CONFIG.repositionDistances.back,
-        baseScore:
-          intent === 'evade'
-            ? 1.0
-            : intent === 'escape_flank'
-              ? 0.78
-              : intent === 'circle'
-                ? 0.30
-                : 0.15,
-      },
-      {
-        dir: 'left',
-        worldMoveDir: rightToPlayer
-          .clone()
-          .multiplyScalar(-1)
-          .addScaledVector(fwdToPlayer, intent === 'circle' || intent === 'engage' ? 0.36 : -0.32)
-          .normalize(),
-        distance: BOSS_CONFIG.repositionDistances.left,
-        baseScore:
-          intent === 'circle'
-            ? (sideChoice === -1 ? 1.0 : 0.85)
-            : intent === 'escape_flank'
-              ? (playerSideDot > 0 ? 1.0 : 0.82)
-              : intent === 'evade'
-                ? 0.84
-                : 0.82,
-      },
-      {
-        dir: 'right',
-        worldMoveDir: rightToPlayer
-          .clone()
-          .addScaledVector(fwdToPlayer, intent === 'circle' || intent === 'engage' ? 0.36 : -0.32)
-          .normalize(),
-        distance: BOSS_CONFIG.repositionDistances.right,
-        baseScore:
-          intent === 'circle'
-            ? (sideChoice === 1 ? 1.0 : 0.85)
-            : intent === 'escape_flank'
-              ? (playerSideDot < 0 ? 1.0 : 0.82)
-              : intent === 'evade'
-                ? 0.84
-                : 0.82,
-      },
-      {
-        dir: 'front',
-        worldMoveDir:
-          intent === 'engage' && dist > 3.6
-            ? fwdToPlayer.clone()
-            : fwdToPlayer.clone().addScaledVector(rightToPlayer, sideChoice * 0.48).normalize(),
-        distance:
-          intent === 'engage' && dist > 3.6
-            ? Math.min(BOSS_CONFIG.repositionDistances.front, Math.max(2.4, dist - 2.05))
-            : BOSS_CONFIG.repositionDistances.front,
-        baseScore:
-          intent === 'engage'
-            ? (dist > 3.6 ? 1.0 : 0.45)
-            : intent === 'circle'
-              ? (dist > 4.4 ? 0.65 : 0.25)
-              : intent === 'escape_flank'
-                ? 0.65
-                : 0.40,
-      },
-    ];
-
-    const rayOrigin = bossPos.clone();
-    rayOrigin.y = 1.0;
-
-    let bestClear: {
-      dir: BossDodgeDirection;
-      worldMoveDir: THREE.Vector3;
-      distance: number;
-      score: number;
-    } | null = null;
-    let bestFallback: {
-      dir: BossDodgeDirection;
-      worldMoveDir: THREE.Vector3;
-      distance: number;
-      clearance: number;
-    } | null = null;
-
-    for (const cand of candidates) {
-      const midPos = bossPos.clone().addScaledVector(cand.worldMoveDir, cand.distance * 0.5);
-      const endPos = bossPos.clone().addScaledVector(cand.worldMoveDir, cand.distance);
-
-      let isClear = midPos.length() <= safeMaxR && endPos.length() <= safeMaxR;
-      let obstacleDist = Math.max(0, safeMaxR - bossPos.length());
-
-      if (obstacles.length > 0) {
-        this.raycaster.set(rayOrigin, cand.worldMoveDir);
-        this.raycaster.far = cand.distance + bRadius + 0.6;
-        const hits = this.raycaster.intersectObjects(obstacles, false);
-        if (hits.length > 0 && hits[0].distance <= cand.distance + bRadius + 0.5) {
-          isClear = false;
-          obstacleDist = Math.min(obstacleDist, Math.max(0, hits[0].distance - bRadius - 0.5));
-        }
-      }
-
-      if (isClear) {
-        const opennessBonus = Math.max(0, safeMaxR - endPos.length()) * 0.03;
-        const score = cand.baseScore + opennessBonus;
-        if (!bestClear || score > bestClear.score) {
-          bestClear = {
-            dir: cand.dir,
-            worldMoveDir: cand.worldMoveDir,
-            distance: cand.distance,
-            score,
-          };
-        }
-      } else {
-        if (!bestFallback || obstacleDist > bestFallback.clearance) {
-          bestFallback = {
-            dir: cand.dir,
-            worldMoveDir: cand.worldMoveDir,
-            distance: Math.max(1.5, obstacleDist),
-            clearance: obstacleDist,
-          };
-        }
-      }
-    }
-
-    if (bestClear) {
-      return {
-        dir: bestClear.dir,
-        worldMoveDir: bestClear.worldMoveDir,
-        distance: bestClear.distance,
-      };
-    }
-
-    return {
-      dir: bestFallback?.dir ?? 'front',
-      worldMoveDir: bestFallback?.worldMoveDir ?? fwdToPlayer,
-      distance: bestFallback?.distance ?? 2.0,
-    };
+  ): SmartJumpDirectionResult {
+    return BossArenaNavHelper.selectSmartJumpDirection(
+      this.boss.group.position,
+      this.boss.group.rotation.y,
+      this.boss.radius ?? 1.1,
+      playerPos,
+      BOSS_CONFIG.repositionDistances,
+      this.raycaster,
+      arena,
+      arenaRadius,
+      intent,
+      preferredSide ?? (this.strafeDir || 1),
+    );
   }
 
   public triggerRepositionJump(
@@ -1181,12 +1008,12 @@ export class BossAI {
     let jumpDist = selection.distance;
     if (forcedDir && forcedDir !== selection.dir) {
       const yaw = b.group.rotation.y;
-      const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
-      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
-      if (forcedDir === 'front') worldMoveDir = fwd;
-      else if (forcedDir === 'back') worldMoveDir = fwd.negate();
-      else if (forcedDir === 'left') worldMoveDir = right.negate();
-      else worldMoveDir = right;
+      _vLaunchFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+      _vLaunchRight.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
+      if (forcedDir === 'front') worldMoveDir = _vLaunchFwd;
+      else if (forcedDir === 'back') worldMoveDir = _vLaunchFwd.negate();
+      else if (forcedDir === 'left') worldMoveDir = _vLaunchRight.negate();
+      else worldMoveDir = _vLaunchRight;
       jumpDist = BOSS_CONFIG.repositionDistances[forcedDir];
     }
 
@@ -1311,43 +1138,6 @@ export class BossAI {
     }
   }
 
-  private updateJumpTrackingAndRange(dt: number, playerPos: THREE.Vector3): void {
-    const b = this.boss;
-    const kc = b.kinematicController;
-    const frame = kc ? kc.currentFrame : Math.floor(b.attackTimer * 60) + 1;
-
-    // Adapt landing leap distance during run-up and early/mid airborne window (before f85)
-    // so mid-range jumps drop the slam (~2.0m ahead) onto the player rather than overshooting.
-    if (this.adaptJumpDistanceToTarget && frame <= BOSS_CONFIG.jumpAirSteerEndFrame) {
-      const dist = b.distanceTo(playerPos);
-      kc?.setJumpTargetDistance?.(dist - BOSS_ATTACK_CONFIG.jump.landingOffsetFromTarget);
-    }
-
-    // Airborne micro-steering (f56..f85): smoothly adjust landing heading up to ±50 deg,
-    // then lock trajectory completely before descent & active slam (f103..f112).
-    if (
-      frame >= BOSS_CONFIG.jumpAirSteerStartFrame &&
-      frame <= BOSS_CONFIG.jumpAirSteerEndFrame
-    ) {
-      const dx = playerPos.x - b.group.position.x;
-      const dz = playerPos.z - b.group.position.z;
-      const targetAngle = Math.atan2(-dx, -dz);
-      let diff = targetAngle - b.group.rotation.y;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-
-      const maxBudget = THREE.MathUtils.degToRad(BOSS_CONFIG.jumpAirMaxSteerDeg);
-      const remainingBudget = Math.max(0, maxBudget - Math.abs(this.jumpAirSteerAccumRad));
-      if (remainingBudget > 1e-4 && Math.abs(diff) > 0.01) {
-        const maxRate = THREE.MathUtils.degToRad(BOSS_CONFIG.jumpAirTurnRateDegPerSec);
-        const stepMag = Math.min(Math.abs(diff), maxRate * dt, remainingBudget);
-        const step = Math.sign(diff) * stepMag;
-        b.group.rotation.y += step;
-        this.jumpAirSteerAccumRad += step;
-      }
-    }
-  }
-
   public updateStagger(dt: number): void {
     const b = this.boss;
     b.stateTimer += dt;
@@ -1360,61 +1150,7 @@ export class BossAI {
   }
 
   public updatePhaseTransition(dt: number, playerPos?: THREE.Vector3): void {
-    const b = this.boss;
-    const roarCfg = BOSS_ATTACK_CONFIG.phase2Roar;
-    b.stateTimer += dt;
-    this.isAttackActiveFrames = false;
-    if (playerPos) {
-      b.faceTarget(playerPos, this.maxTurnRate, dt);
-    }
-    b.telegraphGlow = Math.sin(b.stateTimer * 8.0) * 0.5 + 0.5;
-
-    // Exact-frame roar shockwave trigger at frame 15 (~0.48s at 1.0x -> 0.64s at 0.75x)
-    if (b.stateTimer >= roarCfg.roarBurstTimeSec && !b.hasTriggeredRoarShockwave) {
-      b.hasTriggeredRoarShockwave = true;
-      b.weapon.enablePhase2LightningFlame();
-      b.vfxSystem?.spawnRoarShockwave(b.position, roarCfg.maxRadius);
-      b.onRoarShockwave?.(b.position);
-
-      if (playerPos) {
-        const knockbackDir = new THREE.Vector3().subVectors(playerPos, b.position);
-        knockbackDir.y = 0;
-        const dist = knockbackDir.length();
-        if (dist > 0.001) {
-          knockbackDir.normalize();
-        } else {
-          knockbackDir.set(0, 0, 1);
-        }
-        const maxRoarRadius = roarCfg.maxRadius;
-        if (dist <= maxRoarRadius) {
-          const falloff = 1.0 - Math.min(1.0, dist / maxRoarRadius);
-          const force =
-            roarCfg.knockbackMaxForce *
-            (roarCfg.knockbackMinFactor + roarCfg.knockbackFalloffWeight * falloff);
-          b.onRoarKnockback?.(knockbackDir, force, dist);
-        }
-      }
-    }
-
-    if (b.stateTimer >= roarCfg.recoveryBlendStartSec) {
-      (b as any).beginRecoveryBlendToIdle?.(roarCfg.recoveryBlendFadeSec);
-    }
-    if (b.stateTimer >= roarCfg.totalDurationSec) {
-      b.state = 'idle';
-      b.stateTimer = 0;
-      b.telegraphGlow = 0;
-      this.clearGoalStack();
-      this.attackCooldown = roarCfg.postRoarAttackCooldown;
-      this.pushSubgoal({
-        type: 'APPROACH',
-        duration: BOSS_ATTACK_CONFIG.phase2.postRoarApproachDuration,
-        timer: 0,
-        preferredDistance: BOSS_CONFIG.approachPreferredDist,
-      });
-      (b as any).returnToLocomotion
-        ? (b as any).returnToLocomotion(roarCfg.exitBlendFadeSec)
-        : b.playAction('idle', roarCfg.exitBlendFadeSec);
-    }
+    this.phase2RoarController.update(dt, playerPos);
   }
 
   // --- Static legacy wrappers for backward compatibility ---

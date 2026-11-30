@@ -89,6 +89,8 @@ export class Game {
   // Pre-allocated scratch vectors & cached viewport to eliminate runtime GC allocations and DOM reflow
   private readonly scratchScreenPos = new THREE.Vector2();
   private readonly scratchWorldPos = new THREE.Vector3();
+  private readonly scratchSignalPos = new THREE.Vector3();
+  private readonly scratchSignalDir = new THREE.Vector3();
   private cachedHalfWidth = 640;
   private cachedHalfHeight = 360;
 
@@ -122,10 +124,7 @@ export class Game {
     this.vfx.setGroundTarget(this.arena.floorMesh);
 
     this.player.setVfxAndAudio(this.vfx, this.audio);
-    this.boss.setVfxAndAudio(this.vfx, this.audio);
-    this.boss.onGroundSlamImpact = (pos) => this.handleBossGroundSlam(pos);
-    this.boss.onRoarShockwave = (pos) => this.handleBossRoarShockwave(pos);
-    this.boss.onRoarKnockback = (dir, force, dist) => this.handleBossRoarKnockback(dir, force, dist);
+    this.bindBossSignals();
 
     this.hud = new Hud({
       playerModels: AVAILABLE_PLAYER_MODELS,
@@ -334,13 +333,22 @@ export class Game {
     return next;
   }
 
-  private handleBossGroundSlam(pos: THREE.Vector3): void {
-    this.profiler.markCombatEvent('BOSS_GROUND_SLAM', { x: pos.x, z: pos.z });
+  private bindBossSignals(): void {
+    this.boss.setVfxAndAudio(this.vfx, this.audio);
+    this.boss.onGroundSlamPrimitives = (x, y, z) => this.handleBossGroundSlam(x, y, z);
+    this.boss.onRoarShockwavePrimitives = (x, y, z, _radius) => this.handleBossRoarShockwave(x, y, z);
+    this.boss.onRoarKnockbackPrimitives = (dirX, dirZ, force, dist) =>
+      this.handleBossRoarKnockback(dirX, dirZ, force, dist);
+  }
+
+  private handleBossGroundSlam(x: number, y: number, z: number): void {
+    this.scratchSignalPos.set(x, y, z);
+    this.profiler.markCombatEvent('BOSS_GROUND_SLAM', { x, z });
     if (this.settingsManager.data.vfx.cameraShake) {
       this.cameraRig.addShake(BOSS_ATTACK_CONFIG.jump.slamCameraShake);
     }
     this.hitstopTimer = BOSS_ATTACK_CONFIG.jump.slamHitstopSec;
-    this.hitboxDebugOverlay.triggerGroundSlamFlash(pos);
+    this.hitboxDebugOverlay.triggerGroundSlamFlash(this.scratchSignalPos);
     resolveGroundSlamAoe(
       {
         player: this.player,
@@ -360,12 +368,12 @@ export class Game {
           this.hitstopTimer = time;
         },
       },
-      pos,
+      this.scratchSignalPos,
     );
   }
 
-  private handleBossRoarShockwave(pos: THREE.Vector3): void {
-    this.profiler.markCombatEvent('BOSS_ROAR_SHOCKWAVE', { x: pos.x, z: pos.z });
+  private handleBossRoarShockwave(x: number, _y: number, z: number): void {
+    this.profiler.markCombatEvent('BOSS_ROAR_SHOCKWAVE', { x, z });
     this.audio.playBossRoar();
     this.audio.playShockwaveBlast();
     this.audio.playLightningIgnition();
@@ -375,12 +383,13 @@ export class Game {
     }
   }
 
-  private handleBossRoarKnockback(dir: THREE.Vector3, force: number, dist: number): void {
+  private handleBossRoarKnockback(dirX: number, dirZ: number, force: number, dist: number): void {
     if (this.player.isInvulnerable || (this.player.state as string) === 'dead') return;
     const roarCfg = BOSS_ATTACK_CONFIG.phase2Roar;
     const isClose = dist < roarCfg.staggerCloseRadiusThreshold;
+    this.scratchSignalDir.set(dirX, 0, dirZ);
     this.player.applyKnockback(
-      dir,
+      this.scratchSignalDir,
       force,
       isClose ? roarCfg.staggerDurationCloseSec : roarCfg.staggerDurationFarSec,
     );
@@ -400,10 +409,7 @@ export class Game {
 
   public async setBossModel(modelId: string): Promise<void> {
     await this.boss.loadModel(modelId);
-    this.boss.setVfxAndAudio(this.vfx, this.audio);
-    this.boss.onGroundSlamImpact = (pos) => this.handleBossGroundSlam(pos);
-    this.boss.onRoarShockwave = (pos) => this.handleBossRoarShockwave(pos);
-    this.boss.onRoarKnockback = (dir, force, dist) => this.handleBossRoarKnockback(dir, force, dist);
+    this.bindBossSignals();
     this.hud.syncModels(this.player.modelId, this.boss.modelId);
     this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
     this.render();

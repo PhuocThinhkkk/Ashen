@@ -16,7 +16,16 @@ import { BossAI, BOSS_CONFIG, type PlayerCombatSnapshot } from './boss/BossAI';
 import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
 import { BossWeapon } from './boss/BossWeapon';
 import { BossCombatResolver } from './boss/combat/BossCombatResolver';
+import {
+  BossCombatSignalBus,
+  type BossGroundSlamPrimitiveSignal,
+  type BossRoarKnockbackPrimitiveSignal,
+  type BossRoarShockwavePrimitiveSignal,
+} from './boss/combat/BossCombatSignals';
 import { BossTwoHandIK } from './boss/BossTwoHandIK';
+
+const _slamPosScratch = new THREE.Vector3();
+const _slamFwdScratch = new THREE.Vector3();
 
 export type BossState =
   | 'idle'
@@ -107,13 +116,59 @@ export class BossCharacter {
   public targetTurnLeftWeight = 0;
   public targetTurnRightWeight = 0;
 
-  // Telegraph warning indicator
+  // Telegraph warning & combat signal bus
   public telegraphGlow = 0;
-  public onGroundSlamImpact?: (pos: THREE.Vector3) => void;
+  public readonly signals = new BossCombatSignalBus();
   public hasTriggeredGroundSlam = false;
-  public onRoarShockwave?: (pos: THREE.Vector3) => void;
-  public onRoarKnockback?: (dir: THREE.Vector3, force: number, dist: number) => void;
   public hasTriggeredRoarShockwave = false;
+
+  public get onGroundSlamPrimitives(): BossGroundSlamPrimitiveSignal | undefined {
+    return this.signals.onGroundSlamPrimitives;
+  }
+  public set onGroundSlamPrimitives(cb: BossGroundSlamPrimitiveSignal | undefined) {
+    this.signals.onGroundSlamPrimitives = cb;
+  }
+  public get onRoarShockwavePrimitives(): BossRoarShockwavePrimitiveSignal | undefined {
+    return this.signals.onRoarShockwavePrimitives;
+  }
+  public set onRoarShockwavePrimitives(cb: BossRoarShockwavePrimitiveSignal | undefined) {
+    this.signals.onRoarShockwavePrimitives = cb;
+  }
+  public get onRoarKnockbackPrimitives(): BossRoarKnockbackPrimitiveSignal | undefined {
+    return this.signals.onRoarKnockbackPrimitives;
+  }
+  public set onRoarKnockbackPrimitives(cb: BossRoarKnockbackPrimitiveSignal | undefined) {
+    this.signals.onRoarKnockbackPrimitives = cb;
+  }
+
+  public get onGroundSlamImpact(): ((pos: THREE.Vector3) => void) | undefined {
+    return this.signals.onGroundSlamImpact;
+  }
+  public set onGroundSlamImpact(cb: ((pos: THREE.Vector3) => void) | undefined) {
+    this.signals.onGroundSlamImpact = cb;
+  }
+  public get onRoarShockwave(): ((pos: THREE.Vector3) => void) | undefined {
+    return this.signals.onRoarShockwave;
+  }
+  public set onRoarShockwave(cb: ((pos: THREE.Vector3) => void) | undefined) {
+    this.signals.onRoarShockwave = cb;
+  }
+  public get onRoarKnockback(): ((dir: THREE.Vector3, force: number, dist: number) => void) | undefined {
+    return this.signals.onRoarKnockback;
+  }
+  public set onRoarKnockback(cb: ((dir: THREE.Vector3, force: number, dist: number) => void) | undefined) {
+    this.signals.onRoarKnockback = cb;
+  }
+
+  public emitGroundSlamSignal(x: number, y: number, z: number): void {
+    this.signals.emitGroundSlam(x, y, z);
+  }
+  public emitRoarShockwaveSignal(x: number, y: number, z: number, radius: number): void {
+    this.signals.emitRoarShockwave(x, y, z, radius);
+  }
+  public emitRoarKnockbackSignal(dirX: number, dirZ: number, force: number, distance: number): void {
+    this.signals.emitRoarKnockback(dirX, dirZ, force, distance);
+  }
 
   // Weapon & Material
   public readonly weapon = new BossWeapon();
@@ -1073,24 +1128,23 @@ export class BossCharacter {
     if (this.hasTriggeredGroundSlam) return;
     this.hasTriggeredGroundSlam = true;
 
-    let slamPos: THREE.Vector3;
     if (customPos) {
-      slamPos = customPos.clone();
+      _slamPosScratch.copy(customPos);
     } else if (this.weapon.bladeBaseLocator.parent && this.weapon.bladeTipLocator.parent) {
       this.weapon.bladeBaseLocator.updateMatrixWorld(true);
       this.weapon.bladeTipLocator.updateMatrixWorld(true);
       const base = this.weapon.bladeBaseLocator.getWorldPosition(this.trailBaseScratch);
       const tip = this.weapon.bladeTipLocator.getWorldPosition(this.trailTipScratch);
-      slamPos = base.clone().lerp(tip, 0.5);
+      _slamPosScratch.copy(base).lerp(tip, 0.5);
     } else {
-      const fwd = new THREE.Vector3(-Math.sin(this.group.rotation.y), 0, -Math.cos(this.group.rotation.y));
-      slamPos = this.group.position.clone().addScaledVector(fwd, BOSS_CONFIG.jumpSlamForwardOffset);
+      _slamFwdScratch.set(-Math.sin(this.group.rotation.y), 0, -Math.cos(this.group.rotation.y));
+      _slamPosScratch.copy(this.group.position).addScaledVector(_slamFwdScratch, BOSS_CONFIG.jumpSlamForwardOffset);
     }
-    slamPos.y = 0;
+    _slamPosScratch.y = 0;
 
-    this.vfxSystem?.triggerGroundSlam(slamPos);
+    this.vfxSystem?.triggerGroundSlam(_slamPosScratch);
     this.audioSystem?.playGroundSlam();
-    this.onGroundSlamImpact?.(slamPos);
+    this.emitGroundSlamSignal(_slamPosScratch.x, _slamPosScratch.y, _slamPosScratch.z);
   }
 
   public isHitboxActive(): boolean {
@@ -1590,6 +1644,7 @@ export class BossCharacter {
       this.playAction('hit', 0.12, THREE.LoopOnce, true, 0.8);
     }
 
+    this.signals.emitDamageApplied(damage, this.group.position.x, this.group.position.y, this.group.position.z);
     this.ai.onDamaged?.(damage, poiseDamage);
     return true;
   }
@@ -1607,6 +1662,7 @@ export class BossCharacter {
     this.isAttackActiveFrames = false;
     this.ai.clearGoalStack();
     this.ai.attackCooldown = 0;
+    this.ai.startPhaseTransition?.();
 
     // Cleanly transition from any ongoing attack or turn layer into Phase 2 special
     this.setTurnDirection(null);
