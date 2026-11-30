@@ -45,14 +45,14 @@ export class Phase2RoarAction implements IBossAction {
   public update(
     host: BossActionHost,
     dt: number,
-    playerPos: THREE.Vector3,
+    playerPos: THREE.Vector3 | undefined,
     _player: PlayerCombatSnapshot | undefined,
     _arena: unknown,
     _arenaRadius: number,
   ): void {
     const b = host.boss;
     const roarCfg = BOSS_PHASE2_ROAR_CONFIG;
-    this.timer += dt;
+    this.timer = b.stateTimer + dt;
     b.stateTimer = this.timer;
     host.setActiveFrames(false);
 

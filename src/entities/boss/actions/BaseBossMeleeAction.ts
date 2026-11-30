@@ -83,14 +83,14 @@ export abstract class BaseBossMeleeAction implements IBossAction {
   public update(
     host: BossActionHost,
     dt: number,
-    playerPos: THREE.Vector3,
+    playerPos: THREE.Vector3 | undefined,
     player: PlayerCombatSnapshot | undefined,
     arena: unknown,
     arenaRadius: number,
   ): void {
     const b = host.boss;
     const attack = b.currentAttack ?? this.config;
-    if (!b.currentAttack) {
+    if (!b.currentAttack || !playerPos) {
       b.state = 'idle';
       this.phase = BossActionPhase.Complete;
       host.setActiveFrames(false);
@@ -98,7 +98,7 @@ export abstract class BaseBossMeleeAction implements IBossAction {
       return;
     }
 
-    this.timer += dt;
+    this.timer = b.attackTimer + dt;
     b.attackTimer = this.timer;
 
     const speedMod = host.getAttackPlaybackSpeed(attack);

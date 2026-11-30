@@ -27,11 +27,9 @@ import {
   type BossRoarKnockbackPrimitiveSignal,
   type BossRoarShockwavePrimitiveSignal,
 } from './boss/combat/BossCombatSignals';
-import {
-  BossLocomotionAnimator,
-  type BossLocomotionWeights,
-} from './boss/animation/BossLocomotionAnimator';
+import { BossLocomotionAnimator, type BossLocomotionWeights } from './boss/animation/BossLocomotionAnimator';
 import { BossUpperLowerBodyController } from './boss/animation/BossUpperLowerBodyController';
+import { BossActionRunner } from './boss/actions/BossActionRunner';
 import { BossTwoHandIK } from './boss/BossTwoHandIK';
 
 const _slamPosScratch = new THREE.Vector3();
@@ -96,7 +94,8 @@ export class BossCharacter {
     this.combatState.isPhase2 = v;
   }
 
-  // AI & Frame State
+  // AI & Action State (pre-allocated Action Runner + Locomotion/Body/Combat controllers)
+  public readonly actionRunner = new BossActionRunner();
   public readonly ai: BossAI = new BossAI(this);
   public get state(): BossState {
     return this.combatState.state;
@@ -104,18 +103,48 @@ export class BossCharacter {
   public set state(v: BossState) {
     this.combatState.setState(v);
   }
-  public currentAttack: AttackDefinition | null = null;
-  public attackTimer = 0;
+  public get currentAttack(): AttackDefinition | null {
+    return this.actionRunner.currentAttack;
+  }
+  public set currentAttack(v: AttackDefinition | null) {
+    this.actionRunner.currentAttack = v;
+  }
+  public get attackTimer(): number {
+    return this.actionRunner.attackTimer;
+  }
+  public set attackTimer(v: number) {
+    this.actionRunner.attackTimer = v;
+  }
   public get stateTimer(): number {
     return this.combatState.stateTimer;
   }
   public set stateTimer(v: number) {
     this.combatState.stateTimer = v;
   }
-  public hasHitCurrentSwing = false;
-  public hasSpawnedSlashArc = false;
-  public isAttackActiveFrames = false;
-  private isBossTrailActive = false;
+  public get hasHitCurrentSwing(): boolean {
+    return this.actionRunner.hasHitCurrentSwing;
+  }
+  public set hasHitCurrentSwing(v: boolean) {
+    this.actionRunner.hasHitCurrentSwing = v;
+  }
+  public get hasSpawnedSlashArc(): boolean {
+    return this.actionRunner.hasSpawnedSlashArc;
+  }
+  public set hasSpawnedSlashArc(v: boolean) {
+    this.actionRunner.hasSpawnedSlashArc = v;
+  }
+  public get isAttackActiveFrames(): boolean {
+    return this.actionRunner.isAttackActiveFrames;
+  }
+  public set isAttackActiveFrames(v: boolean) {
+    this.actionRunner.isAttackActiveFrames = v;
+  }
+  private get isBossTrailActive(): boolean {
+    return this.actionRunner.isBossTrailActive;
+  }
+  private set isBossTrailActive(v: boolean) {
+    this.actionRunner.isBossTrailActive = v;
+  }
   private readonly trailBaseScratch = new THREE.Vector3();
   private readonly trailTipScratch = new THREE.Vector3();
 
@@ -186,8 +215,18 @@ export class BossCharacter {
     this.combatState.telegraphGlow = v;
   }
   public readonly signals = new BossCombatSignalBus();
-  public hasTriggeredGroundSlam = false;
-  public hasTriggeredRoarShockwave = false;
+  public get hasTriggeredGroundSlam(): boolean {
+    return this.actionRunner.hasTriggeredGroundSlam;
+  }
+  public set hasTriggeredGroundSlam(v: boolean) {
+    this.actionRunner.hasTriggeredGroundSlam = v;
+  }
+  public get hasTriggeredRoarShockwave(): boolean {
+    return this.actionRunner.hasTriggeredRoarShockwave;
+  }
+  public set hasTriggeredRoarShockwave(v: boolean) {
+    this.actionRunner.hasTriggeredRoarShockwave = v;
+  }
 
   public get onGroundSlamPrimitives(): BossGroundSlamPrimitiveSignal | undefined {
     return this.signals.onGroundSlamPrimitives;

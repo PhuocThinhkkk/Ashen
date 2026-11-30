@@ -120,11 +120,12 @@ export class RepositionDodgeAction implements IBossAction {
   public update(
     host: BossActionHost,
     dt: number,
-    playerPos: THREE.Vector3,
+    playerPos: THREE.Vector3 | undefined,
     _player: PlayerCombatSnapshot | undefined,
     _arena: unknown,
     arenaRadius: number,
   ): void {
+    if (!playerPos) return;
     const b = host.boss;
     const cfg = BOSS_REPOSITION_DODGE_CONFIG;
     this.timer += dt;

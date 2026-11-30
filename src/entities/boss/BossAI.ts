@@ -1,16 +1,14 @@
 import * as THREE from 'three';
 import { BOSS_ATTACKS, type AttackDefinition } from '../../combat/FrameCombat';
 import { BOSS_ATTACK_CONFIG } from '../../config/bossAttackConfig';
+import { BOSS_PHASE1_PACING_CONFIG } from '../../config/boss/bossPacing.config';
+import { BOSS_REPOSITION_DODGE_CONFIG } from '../../config/boss/actions';
 import type { BossCharacter, BossDodgeDirection } from '../BossCharacter';
 import { BossArenaNavHelper, type SmartJumpDirectionResult } from './ai/BossArenaNavHelper';
-import {
-  BossJumpAttackController,
-  BossMeleeAttackController,
-  BossPhase2RoarController,
-  BossSlideAttackController,
-  type BossAttackControllerHost,
-  type IBossAttackStateController,
-} from './attack/BossAttackControllers';
+import { BossActionRunner } from './actions/BossActionRunner';
+import { FULL_BODY_EXEMPT_CLIPS, type BossActionHost } from './actions/IBossAction';
+
+export { FULL_BODY_EXEMPT_CLIPS };
 
 // Module-level reusable scratch vectors for zero-allocation hot-loop kinematics & AI steering
 const _vFwd = new THREE.Vector3();
@@ -19,8 +17,6 @@ const _vStrafe = new THREE.Vector3();
 const _vMoveStep = new THREE.Vector3();
 const _vRayOrigin = new THREE.Vector3();
 const _vFuturePos = new THREE.Vector3();
-const _vLaunchFwd = new THREE.Vector3();
-const _vLaunchRight = new THREE.Vector3();
 
 /**
  * ============================================================================
@@ -30,39 +26,39 @@ const _vLaunchRight = new THREE.Vector3();
  */
 export const BOSS_CONFIG = {
   // 1. Forward Walk & Sprint / Approach Speeds (m/s)
-  approachSpeedPhase1: 2.2,
+  approachSpeedPhase1: BOSS_PHASE1_PACING_CONFIG.approachSpeed,
   approachSpeedPhase2: BOSS_ATTACK_CONFIG.phase2.approachSpeed,
-  runSpeedPhase1: 4.5,
+  runSpeedPhase1: BOSS_PHASE1_PACING_CONFIG.runSpeed,
   runSpeedPhase2: BOSS_ATTACK_CONFIG.phase2.runSpeed,
-  runThresholdDist: 6.8,
+  runThresholdDist: BOSS_PHASE1_PACING_CONFIG.runThresholdDist,
 
   // 2. Lateral Strafe / Circling Speeds (m/s)
-  strafeSpeedPhase1: 1.4,
+  strafeSpeedPhase1: BOSS_PHASE1_PACING_CONFIG.strafeSpeed,
   strafeSpeedPhase2: BOSS_ATTACK_CONFIG.phase2.strafeSpeed,
 
   // 3. Rotation & Tracking Speed (degrees per second)
-  turnRateDegreesPerSec: 125, // 125 deg/sec agile Souls-boss angular tracking
-  minCombatSpacing: 2.35,    // Minimum comfortable spacing during strafe/turn repositioning
+  turnRateDegreesPerSec: BOSS_PHASE1_PACING_CONFIG.turnRateDegreesPerSec,
+  minCombatSpacing: BOSS_PHASE1_PACING_CONFIG.minCombatSpacing,
 
   // 4. Attack Animation Speed Multipliers
-  attackSpeedPhase1: 1.0,
-  attackSpeedPhase2: BOSS_ATTACK_CONFIG.phase2.attackSpeedMultiplier, // Phase 2 attacks execute slightly faster while retaining heavy Souls weight
+  attackSpeedPhase1: BOSS_PHASE1_PACING_CONFIG.attackSpeedMultiplier,
+  attackSpeedPhase2: BOSS_ATTACK_CONFIG.phase2.attackSpeedMultiplier,
 
   // 5. Preferred Orbit Distance (meters)
-  preferredOrbitRadius: 5.5,
+  preferredOrbitRadius: BOSS_PHASE1_PACING_CONFIG.preferredOrbitRadius,
 
   // 6. Heavy Jump Attack Speeds (m/s)
-  jumpRunStartSpeed: BOSS_ATTACK_CONFIG.jump.runStartSpeed, // Run-up acceleration start (m/s)
-  jumpRunEndSpeed: BOSS_ATTACK_CONFIG.jump.runEndSpeed,     // Run-up acceleration peak (m/s)
-  jumpLeapSpeed: BOSS_ATTACK_CONFIG.jump.leapSpeed,         // Airborne forward leap speed (m/s)
-  jumpMinDistance: BOSS_ATTACK_CONFIG.jump.minLeapDistance, // Old: 2.8 -> New: 4.2 (1.5x reach)
-  jumpAirSteerStartFrame: BOSS_ATTACK_CONFIG.jump.airSteerStartFrame, // Airborne steering window start frame
-  jumpAirSteerEndFrame: BOSS_ATTACK_CONFIG.jump.airSteerEndFrame,     // Airborne steering locks before descent/slam (~0.35s read window)
-  jumpAirMaxSteerDeg: BOSS_ATTACK_CONFIG.jump.airMaxSteerDeg,         // Max cumulative airborne yaw adjustment (degrees)
+  jumpRunStartSpeed: BOSS_ATTACK_CONFIG.jump.runStartSpeed,
+  jumpRunEndSpeed: BOSS_ATTACK_CONFIG.jump.runEndSpeed,
+  jumpLeapSpeed: BOSS_ATTACK_CONFIG.jump.leapSpeed,
+  jumpMinDistance: BOSS_ATTACK_CONFIG.jump.minLeapDistance,
+  jumpAirSteerStartFrame: BOSS_ATTACK_CONFIG.jump.airSteerStartFrame,
+  jumpAirSteerEndFrame: BOSS_ATTACK_CONFIG.jump.airSteerEndFrame,
+  jumpAirMaxSteerDeg: BOSS_ATTACK_CONFIG.jump.airMaxSteerDeg,
   jumpAirTurnRateDegPerSec: BOSS_ATTACK_CONFIG.jump.airTurnRateDegPerSec,
-  jumpSlamAoeRadius: BOSS_ATTACK_CONFIG.jump.slamAoeRadius,     // Ground slam shockwave AoE radius (meters)
-  jumpSlamForwardOffset: BOSS_ATTACK_CONFIG.jump.slamForwardOffset,// Fallback forward slam center offset (meters)
-  approachPreferredDist: 2.65,// Close within true blade reach before melee swings
+  jumpSlamAoeRadius: BOSS_ATTACK_CONFIG.jump.slamAoeRadius,
+  jumpSlamForwardOffset: BOSS_ATTACK_CONFIG.jump.slamForwardOffset,
+  approachPreferredDist: BOSS_PHASE1_PACING_CONFIG.approachPreferredDist,
 
   // 7. Forward Lunge Impulses per Attack (meters)
   impulses: {
@@ -80,44 +76,20 @@ export const BOSS_CONFIG = {
   jumpPunishMaxRange: BOSS_ATTACK_CONFIG.jump.punishMaxRange, // Old: 8.2 -> New: 12.3 (1.5x)
 
   // 9. Malenia-Style Directional Jump Reposition Configuration
-  repositionCooldownPhase1: 4.5,
-  repositionCooldownPhase2: 3.0,
-  repositionPreAlignMaxDuration: 0.48,
-  repositionWindupTurnRateDegPerSec: 180,
-  repositionAirTurnRateDegPerSec: 20,
-  repositionRecoveryTurnRateDegPerSec: 90,
-  repositionHitWindow: 2.2,
-  repositionHitBurstCount: 2,
-  repositionFlankDelay: 0.65,
-  // Edit these per-direction tables to tune jump distance (m), vertical arc height (m),
-  // playback speed (higher = faster, lower = slower), and mid-air apex hang-time slow-down [0..0.85]
-  repositionDistances: {
-    front: 6.8,
-    back: 7.2,
-    left: 6.4,
-    right: 6.4,
-  } as Record<BossDodgeDirection, number>,
-  repositionJumpHeights: {
-    front: 0.60,
-    back: 0.66,
-    left: 0.56,
-    right: 0.56,
-  } as Record<BossDodgeDirection, number>,
-  repositionTimeScales: {
-    front: 0.92, // Fast, snappy forward gap-close pounce
-    back: 0.52,  // Slower, lingering backward evade
-    left: 0.42,  // Slower circling/flanking glide
-    right: 0.42, // Slower circling/flanking glide
-  } as Record<BossDodgeDirection, number>,
-  repositionAirSlowdowns: {
-    front: 0.15, // Minimal apex stall on fast forward lunge
-    back: 0.64,  // Strong mid-air float before landing
-    left: 0.60,  // Strong mid-air float while circling
-    right: 0.60, // Strong mid-air float while circling
-  } as Record<BossDodgeDirection, number>,
+  repositionCooldownPhase1: BOSS_REPOSITION_DODGE_CONFIG.cooldownPhase1,
+  repositionCooldownPhase2: BOSS_REPOSITION_DODGE_CONFIG.cooldownPhase2,
+  repositionPreAlignMaxDuration: BOSS_REPOSITION_DODGE_CONFIG.preAlignMaxDuration,
+  repositionWindupTurnRateDegPerSec: BOSS_REPOSITION_DODGE_CONFIG.windupTurnRateDegPerSec,
+  repositionAirTurnRateDegPerSec: BOSS_REPOSITION_DODGE_CONFIG.airTurnRateDegPerSec,
+  repositionRecoveryTurnRateDegPerSec: BOSS_REPOSITION_DODGE_CONFIG.recoveryTurnRateDegPerSec,
+  repositionHitWindow: BOSS_REPOSITION_DODGE_CONFIG.hitWindow,
+  repositionHitBurstCount: BOSS_REPOSITION_DODGE_CONFIG.hitBurstCount,
+  repositionFlankDelay: BOSS_REPOSITION_DODGE_CONFIG.flankDelay,
+  repositionDistances: BOSS_REPOSITION_DODGE_CONFIG.distances,
+  repositionJumpHeights: BOSS_REPOSITION_DODGE_CONFIG.jumpHeights,
+  repositionTimeScales: BOSS_REPOSITION_DODGE_CONFIG.timeScales,
+  repositionAirSlowdowns: BOSS_REPOSITION_DODGE_CONFIG.airSlowdowns,
 };
-
-export const FULL_BODY_EXEMPT_CLIPS = new Set(['attack_jump', 'attack_360', 'attack_slide', 'taunt_battlecry']);
 
 export type BossSubgoalType =
   | 'STRAFE_INSPECT'
@@ -149,7 +121,7 @@ export interface PlayerCombatSnapshot {
   isStaggered: boolean;
 }
 
-export class BossAI implements BossAttackControllerHost {
+export class BossAI implements BossActionHost {
   public readonly boss: BossCharacter;
   public goalStack: BossSubgoal[];
   public attackCooldown: number;
@@ -159,9 +131,6 @@ export class BossAI implements BossAttackControllerHost {
   public recentHitTimestamps: number[];
   public flankExposureTimer: number;
   private elapsedClock: number;
-  private lastJumpIntent: RepositionIntent;
-  private repositionTimer: number;
-  private repositionDuration: number;
   private hasPerformedAttackSinceJump: boolean;
 
   private readonly raycaster: THREE.Raycaster;
@@ -171,12 +140,8 @@ export class BossAI implements BossAttackControllerHost {
   private isRadialClosing: boolean;
   private isRadialBacking: boolean;
 
-  // Pre-instantiated single-responsibility attack & Phase 2 controllers (zero allocation on transition)
-  private readonly meleeAttackController: BossMeleeAttackController;
-  private readonly slideAttackController: BossSlideAttackController;
-  private readonly jumpAttackController: BossJumpAttackController;
-  private readonly phase2RoarController: BossPhase2RoarController;
-  private activeAttackController: IBossAttackStateController | null;
+  // Pre-allocated State+Strategy action runner (shared with BossCharacter when present)
+  public readonly actionRunner: BossActionRunner;
 
   constructor(boss: BossCharacter) {
     this.boss = boss;
@@ -188,9 +153,6 @@ export class BossAI implements BossAttackControllerHost {
     this.recentHitTimestamps = [];
     this.flankExposureTimer = 0;
     this.elapsedClock = 0;
-    this.lastJumpIntent = 'evade';
-    this.repositionTimer = 0;
-    this.repositionDuration = 0.8;
     this.hasPerformedAttackSinceJump = true;
 
     this.raycaster = new THREE.Raycaster();
@@ -200,20 +162,20 @@ export class BossAI implements BossAttackControllerHost {
     this.isRadialClosing = false;
     this.isRadialBacking = false;
 
-    this.meleeAttackController = new BossMeleeAttackController(this, FULL_BODY_EXEMPT_CLIPS);
-    this.slideAttackController = new BossSlideAttackController(this, FULL_BODY_EXEMPT_CLIPS);
-    this.jumpAttackController = new BossJumpAttackController(this, FULL_BODY_EXEMPT_CLIPS);
-    this.phase2RoarController = new BossPhase2RoarController(this, BOSS_CONFIG.approachPreferredDist);
-    this.activeAttackController = null;
+    const existingRunner = (boss as { actionRunner?: BossActionRunner }).actionRunner;
+    this.actionRunner = existingRunner ?? new BossActionRunner(FULL_BODY_EXEMPT_CLIPS);
   }
 
   public setActiveFrames(active: boolean): void {
     this.isAttackActiveFrames = active;
   }
 
+  public setLastJumpResult(_intent: RepositionIntent): void {
+    this.hasPerformedAttackSinceJump = false;
+  }
+
   public startPhaseTransition(): void {
-    this.activeAttackController = null;
-    this.phase2RoarController.enter();
+    this.actionRunner.startPhase2Roar(this);
   }
 
   public setPostComboCooldown(): void {
@@ -229,13 +191,6 @@ export class BossAI implements BossAttackControllerHost {
     });
   }
 
-  private resolveAttackController(attack: AttackDefinition | null): IBossAttackStateController {
-    const clip = attack?.animationClip;
-    if (clip === 'attack_jump') return this.jumpAttackController;
-    if (clip === 'attack_slide') return this.slideAttackController;
-    return this.meleeAttackController;
-  }
-
   public reset(): void {
     this.goalStack.length = 0;
     this.attackCooldown = 0;
@@ -245,12 +200,10 @@ export class BossAI implements BossAttackControllerHost {
     this.recentHitTimestamps.length = 0;
     this.flankExposureTimer = 0;
     this.elapsedClock = 0;
-    this.repositionTimer = 0;
-    this.repositionDuration = 0.8;
     this.hasPerformedAttackSinceJump = true;
     this.isRadialClosing = false;
     this.isRadialBacking = false;
-    this.activeAttackController = null;
+    this.actionRunner.reset(this);
   }
 
   private compactRecentHitTimestamps(cutoff: number): void {
@@ -319,9 +272,7 @@ export class BossAI implements BossAttackControllerHost {
     this.isAttackActiveFrames = false;
     this.hasPerformedAttackSinceJump = true;
 
-    const controller = this.resolveAttackController(attack);
-    this.activeAttackController = controller;
-    controller.enter(attack);
+    this.actionRunner.startMeleeAction(this, attack);
 
     const speedMod = this.getAttackPlaybackSpeed(attack);
     const clipName = attack.animationClip || 'attack_heavy';
@@ -933,11 +884,7 @@ export class BossAI implements BossAttackControllerHost {
     arena?: any,
     arenaRadius = 21.0,
   ): void {
-    const controller = this.activeAttackController ?? this.resolveAttackController(this.boss.currentAttack);
-    if (this.activeAttackController !== controller) {
-      this.activeAttackController = controller;
-    }
-    controller.update(dt, playerPos, player, arena, arenaRadius);
+    this.actionRunner.updateMeleeFrame(this, dt, playerPos, player, arena, arenaRadius);
   }
 
   /**
@@ -1000,142 +947,23 @@ export class BossAI implements BossAttackControllerHost {
     intent: RepositionIntent = 'evade',
     forcedDir?: BossDodgeDirection,
   ): BossDodgeDirection {
-    const b = this.boss;
-    const selection = this.selectSmartJumpDirection(playerPos, arena, arenaRadius, intent);
-    const chosenDir = forcedDir ?? selection.dir;
-
-    let worldMoveDir = selection.worldMoveDir;
-    let jumpDist = selection.distance;
-    if (forcedDir && forcedDir !== selection.dir) {
-      const yaw = b.group.rotation.y;
-      _vLaunchFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
-      _vLaunchRight.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
-      if (forcedDir === 'front') worldMoveDir = _vLaunchFwd;
-      else if (forcedDir === 'back') worldMoveDir = _vLaunchFwd.negate();
-      else if (forcedDir === 'left') worldMoveDir = _vLaunchRight.negate();
-      else worldMoveDir = _vLaunchRight;
-      jumpDist = BOSS_CONFIG.repositionDistances[forcedDir];
-    }
-
-    const timeScale = BOSS_CONFIG.repositionTimeScales[chosenDir] ?? 0.45;
-    const jumpHeight = BOSS_CONFIG.repositionJumpHeights[chosenDir] ?? 0.60;
-    this.clearGoalStack();
-    this.isAttackActiveFrames = false;
-    this.flankExposureTimer = 0;
-    this.hasPerformedAttackSinceJump = false;
-    this.lastJumpIntent = intent;
-    this.repositionTimer = 0;
-    this.repositionCooldown = b.isPhase2
-      ? BOSS_CONFIG.repositionCooldownPhase2
-      : BOSS_CONFIG.repositionCooldownPhase1;
-
-    const animDur = (b as any).startRepositionJump?.(chosenDir, worldMoveDir, jumpDist, jumpHeight, timeScale) ?? 1.4;
-    this.repositionDuration = Math.max(0.85, animDur);
-
-    this.pushSubgoal({
-      type: 'REPOSITION_JUMP',
-      dodgeDir: chosenDir,
+    return this.actionRunner.startRepositionDodge(
+      this,
+      playerPos,
+      arena,
+      arenaRadius,
       intent,
-      duration: this.repositionDuration,
-      timer: 0,
-    });
-    return chosenDir;
+      forcedDir,
+    );
   }
 
   private updateRepositionJump(
     dt: number,
     player: PlayerCombatSnapshot,
-    _arena?: any,
+    arena?: any,
     arenaRadius = 21.0,
   ): void {
-    const b = this.boss;
-    this.repositionTimer += dt;
-    const subgoal = this.getCurrentSubgoal();
-    if (subgoal && subgoal.type === 'REPOSITION_JUMP') {
-      subgoal.timer = this.repositionTimer;
-    }
-
-    // Align smoothly on grounded Windup/Recovery, and keep airborne heading nearly locked (no awkward mid-air spin)
-    const phase = b.kinematicController?.currentPhase ?? 'Airborne';
-    const turnRateDeg =
-      phase === 'Windup'
-        ? BOSS_CONFIG.repositionWindupTurnRateDegPerSec
-        : phase === 'Airborne'
-          ? BOSS_CONFIG.repositionAirTurnRateDegPerSec
-          : BOSS_CONFIG.repositionRecoveryTurnRateDegPerSec;
-    const dx = player.position.x - b.group.position.x;
-    const dz = player.position.z - b.group.position.z;
-    const targetAngle = Math.atan2(-dx, -dz);
-    let diff = targetAngle - b.group.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    const maxStep = THREE.MathUtils.degToRad(turnRateDeg) * dt;
-    if (Math.abs(diff) > 0.01) {
-      b.group.rotation.y += Math.sign(diff) * Math.min(Math.abs(diff), maxStep);
-    }
-
-    // Keep inside safe arena radius
-    const maxR = arenaRadius - (b.radius ?? 1.1) - 0.5;
-    const dSq = b.group.position.x * b.group.position.x + b.group.position.z * b.group.position.z;
-    if (dSq > maxR * maxR) {
-      const len = Math.sqrt(dSq);
-      b.group.position.x = (b.group.position.x / len) * maxR;
-      b.group.position.z = (b.group.position.z / len) * maxR;
-    }
-
-    const isFinished =
-      typeof (b as any).isRepositionJumpFinished === 'function'
-        ? (b as any).isRepositionJumpFinished() || this.repositionTimer >= 3.0
-        : this.repositionTimer >= this.repositionDuration;
-
-    if (isFinished) {
-      b.group.position.y = 0;
-      this.clearGoalStack();
-      const dist = b.distanceTo(player.position);
-      const isFacing = this.isFacingTarget(player.position, 0.72);
-      const shouldSurpriseCounter =
-        isFacing &&
-        dist <= 4.1 &&
-        (this.lastJumpIntent === 'engage' ||
-          (this.lastJumpIntent === 'circle' && Math.random() < (b.isPhase2 ? 0.65 : 0.5)) ||
-          (this.lastJumpIntent === 'evade' && Math.random() < (b.isPhase2 ? 0.55 : 0.35)));
-
-      if (shouldSurpriseCounter) {
-        const r = Math.random();
-        if (b.isPhase2 && dist <= 3.6 && r < 0.3) {
-          this.startAttack(BOSS_ATTACKS.spin360);
-        } else if (r < 0.72) {
-          this.queueCombo(BOSS_ATTACKS.light, BOSS_ATTACKS.downward);
-        } else {
-          this.startAttack(BOSS_ATTACKS.light);
-        }
-        return;
-      }
-
-      // Smoothly transition into inspection strafe (or sprint approach if far)
-      if ((b as any).returnToLocomotion) {
-        (b as any).returnToLocomotion(0.18);
-      } else {
-        b.endAttackAction?.(0.18);
-      }
-      b.state = 'idle';
-      this.attackCooldown = 0.75 + Math.random() * 0.85;
-      if (dist > 7.5 && this.lastJumpIntent === 'engage') {
-        this.pushSubgoal({
-          type: 'APPROACH',
-          duration: 2.5,
-          timer: 0,
-          preferredDistance: BOSS_CONFIG.approachPreferredDist,
-        });
-      } else {
-        this.pushSubgoal({
-          type: 'STRAFE_INSPECT',
-          duration: 1.4 + Math.random() * 0.9,
-          timer: 0,
-          strafeDir: Math.random() < 0.5 ? 1 : -1,
-        });
-      }
-    }
+    this.actionRunner.updateRepositionDodge(this, dt, player, arena, arenaRadius);
   }
 
   public updateStagger(dt: number): void {
@@ -1150,7 +978,7 @@ export class BossAI implements BossAttackControllerHost {
   }
 
   public updatePhaseTransition(dt: number, playerPos?: THREE.Vector3): void {
-    this.phase2RoarController.update(dt, playerPos);
+    this.actionRunner.updatePhase2Roar(this, dt, playerPos);
   }
 
   // --- Static legacy wrappers for backward compatibility ---

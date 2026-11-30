@@ -1,13 +1,13 @@
 import { BOSS_ATTACKS, type AttackDefinition } from '../../../combat/FrameCombat';
 import { BOSS_CONFIG, type BossSubgoal } from '../BossAI';
-import type { IBossAIHost } from '../types';
+import type { BossState } from '../combat/BossCombatState';
 
 export class BossSubgoalEvaluator {
   /**
    * Evaluates if boss can and should interrupt player heal with an immediate jump attack.
    */
   public static shouldPunishPlayerHealing(
-    host: IBossAIHost,
+    host: { readonly state: BossState },
     currentSubgoal: BossSubgoal | null,
     isPlayerHealing: boolean,
   ): boolean {

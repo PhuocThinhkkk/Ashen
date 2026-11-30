@@ -48,6 +48,7 @@ export class BossActionRunner {
   public hasTriggeredGroundSlam = false;
   public hasTriggeredRoarShockwave = false;
   public isAttackActiveFrames = false;
+  public isBossTrailActive = false;
 
   constructor(fullBodyExemptClips: ReadonlySet<string> = FULL_BODY_EXEMPT_CLIPS) {
     this.lightSlashAction = new LightSlashAction(fullBodyExemptClips);
@@ -161,7 +162,7 @@ export class BossActionRunner {
   public updatePhase2Roar(
     host: BossActionHost,
     dt: number,
-    playerPos: THREE.Vector3,
+    playerPos?: THREE.Vector3,
   ): void {
     if (this.currentAction !== this.phase2RoarAction) {
       if (this.currentAction) {
@@ -198,6 +199,7 @@ export class BossActionRunner {
     this.hasTriggeredGroundSlam = false;
     this.hasTriggeredRoarShockwave = false;
     this.isAttackActiveFrames = false;
+    this.isBossTrailActive = false;
   }
 
   public reset(host?: BossActionHost): void {

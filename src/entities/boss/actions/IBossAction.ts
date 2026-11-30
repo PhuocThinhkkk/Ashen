@@ -67,7 +67,7 @@ export interface IBossAction {
   update(
     host: BossActionHost,
     dt: number,
-    playerPos: THREE.Vector3,
+    playerPos: THREE.Vector3 | undefined,
     player: PlayerCombatSnapshot | undefined,
     arena: unknown,
     arenaRadius: number,
