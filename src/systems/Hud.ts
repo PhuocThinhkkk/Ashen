@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SkinRegistry } from '../config/skins/SkinRegistry';
 import { SettingsManager } from './SettingsManager';
 
 export interface HudModelControls {
@@ -27,6 +28,7 @@ export class Hud {
 
   private readonly bossHpFill: HTMLElement;
   private readonly bossHpChip: HTMLElement;
+  private readonly bossNameEl: HTMLElement | null;
 
   private readonly lockonReticle: HTMLElement;
   private readonly damageContainer: HTMLElement;
@@ -79,6 +81,7 @@ export class Hud {
 
     this.bossHpFill = this.getEl('#boss-hp-fill');
     this.bossHpChip = this.getEl('#boss-hp-chip');
+    this.bossNameEl = document.querySelector<HTMLElement>('#boss-name');
 
     this.lockonReticle = this.getEl('#lockon-reticle');
     this.damageContainer = this.getEl('#damage-container');
@@ -167,6 +170,10 @@ export class Hud {
     }
     if (this.bossModelSelect && this.bossModelSelect.value !== bossModelId) {
       this.bossModelSelect.value = bossModelId;
+    }
+    const bossSkin = SkinRegistry.resolveSkin('boss', bossModelId);
+    if (this.bossNameEl && bossSkin) {
+      this.bossNameEl.textContent = bossSkin.name.toUpperCase();
     }
     if (this.modelSelectStatus) {
       const pName = this.playerModelSelect?.selectedOptions[0]?.text || playerModelId;

@@ -81,6 +81,7 @@ interface ThreeGameTestHooks {
   setPausedForScreenshot(paused: boolean): void | Promise<void>;
   setReducedMotion?(enabled: boolean): void | Promise<void>;
   hideDebugUi(hidden: boolean): void | Promise<void>;
+  openCharacterSelection?: () => void;
   setPlayerModel?(modelId: string): Promise<{ playerModel: string }>;
   setBossModel?(modelId: string): Promise<{ bossModel: string }>;
   getPlayerWeaponDistanceToHand?(): number;

@@ -68,7 +68,7 @@ test.describe('VFX Visual Regression & Animation Capture', () => {
     page.on('pageerror', (err) => console.log('PAGE ERROR:', err.message));
 
     console.log('Navigating to / ...');
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await expect(page.locator('#game-canvas')).toBeVisible();
 
     console.log('Waiting for diagnostics frame > 15 ...');

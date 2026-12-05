@@ -46,7 +46,7 @@ test('bot playtest: scripted input drives progress without errors', async ({ pag
     if (message.type() === 'error') consoleErrors.push(message.text());
   });
 
-  await page.goto('/');
+  await page.goto('/?quickstart=1');
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
   const acknowledgement = await page.evaluate(async () => {
     const hooks = window.__THREE_GAME_TEST_HOOKS__;

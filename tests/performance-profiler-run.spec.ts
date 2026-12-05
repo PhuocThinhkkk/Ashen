@@ -14,7 +14,7 @@ test.describe('Real-Time Combat Performance Profiler & Stress Test', () => {
     });
 
     console.log('Navigating to http://127.0.0.1:5188 ...');
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await expect(page.locator('#game-canvas')).toBeVisible();
 
     // 1. Wait for match preparation and prewarm to complete

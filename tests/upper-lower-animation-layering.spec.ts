@@ -120,7 +120,7 @@ test.describe('In-Game Drinking-While-Walking & Jumping Combat Integration', () 
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;
@@ -229,7 +229,7 @@ test.describe('In-Game Drinking-While-Walking & Jumping Combat Integration', () 
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;
@@ -395,7 +395,7 @@ test.describe('In-Game Drinking-While-Walking & Jumping Combat Integration', () 
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
 
     // 1. Verify bottom-left Potion HUD widget and initial 2 charges
@@ -505,7 +505,7 @@ test.describe('In-Game Drinking-While-Walking & Jumping Combat Integration', () 
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
 
     const potionHud = page.locator('#potion-hud');

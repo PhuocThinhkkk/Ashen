@@ -13,7 +13,7 @@ test.describe('Visual Hitbox Debugger & Sandbox Asset Viewer Validation', () => 
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;
@@ -78,7 +78,7 @@ test.describe('Visual Hitbox Debugger & Sandbox Asset Viewer Validation', () => 
     page,
   }) => {
     test.setTimeout(60_000);
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;
@@ -235,7 +235,7 @@ test.describe('Visual Hitbox Debugger & Sandbox Asset Viewer Validation', () => 
     page,
   }) => {
     test.setTimeout(60_000);
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;

@@ -46,6 +46,10 @@ export function installGameTestHooks(game: Game): void {
     },
     hideDebugUi: (_hidden: boolean) => {
       g.settingsModal.close();
+      g.characterSelectionModal.close();
+    },
+    openCharacterSelection: () => {
+      g.openCharacterSelection();
     },
     toggleHitboxDebug: (visible?: boolean) => {
       return g.toggleHitboxDebug(visible);

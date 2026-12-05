@@ -14,6 +14,7 @@ import { Arena } from '../world/Arena';
 import { SettingsManager, type ShadowQuality } from '../systems/SettingsManager';
 import { PerformanceProfiler } from '../systems/PerformanceProfiler';
 import { UnifiedSettingsModal } from '../ui/UnifiedSettingsModal';
+import { CharacterSelectionModal } from '../ui/CharacterSelectionModal';
 import { MobileDeviceController } from '../ui/MobileDeviceController';
 import { NetworkManager } from '../network/NetworkManager';
 import { RemotePlayerProxy } from '../network/RemotePlayerProxy';
@@ -55,6 +56,7 @@ export class Game {
   private readonly vfx: VFXSystem;
   private readonly hud: Hud;
   private readonly settingsModal: UnifiedSettingsModal;
+  private readonly characterSelectionModal: CharacterSelectionModal;
   private readonly mobileDeviceController: MobileDeviceController;
   private readonly multiplayerHandler: GameMultiplayerHandler;
   public readonly hitboxDebugOverlay = new CombatHitboxDebugOverlay();
@@ -171,6 +173,29 @@ export class Game {
       onToggleHitboxDebug: (visible?: boolean) => {
         return this.toggleHitboxDebug(visible);
       },
+      onOpenCharacterSelect: () => {
+        this.openCharacterSelection();
+      },
+    });
+
+    this.characterSelectionModal = new CharacterSelectionModal({
+      currentPlayerSkinId: this.player.modelId,
+      currentBossSkinId: this.boss.modelId,
+      onConfirmSelection: async (playerSkinId: string, bossSkinId: string) => {
+        if (playerSkinId !== this.player.modelId) {
+          await this.setPlayerModel(playerSkinId);
+        }
+        if (bossSkinId !== this.boss.modelId) {
+          await this.setBossModel(bossSkinId);
+        }
+        this.resetRun();
+        this.canvas.focus();
+      },
+    });
+
+    const charSelectBtn = document.querySelector<HTMLButtonElement>('#character-select-btn');
+    charSelectBtn?.addEventListener('click', () => {
+      this.openCharacterSelection();
     });
 
     this.mobileDeviceController = new MobileDeviceController({
@@ -296,7 +321,14 @@ export class Game {
         screen.classList.add('fade-out');
         setTimeout(() => screen.remove(), 250);
       }
-      this.canvas.focus();
+
+      const params = new URLSearchParams(window.location.search);
+      const isQuickstart = params.get('quickstart') === '1';
+      if (!isQuickstart && !this.isMultiplayerDuel) {
+        this.openCharacterSelection();
+      } else {
+        this.canvas.focus();
+      }
     } catch (err) {
       console.warn('[Game] Preparation warning:', err);
       this.isReady = true;
@@ -435,11 +467,17 @@ export class Game {
     }
   }
 
+  public openCharacterSelection(): void {
+    this.settingsModal.close();
+    this.characterSelectionModal.open(this.player.modelId, this.boss.modelId);
+  }
+
   public async setPlayerModel(modelId: string): Promise<void> {
     await this.player.loadModel(modelId);
     this.player.setVfxAndAudio(this.vfx, this.audio);
     this.hud.syncModels(this.player.modelId, this.boss.modelId);
     this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
+    this.characterSelectionModal.syncModels(this.player.modelId, this.boss.modelId);
     this.render();
     this.publishDiagnostics();
   }
@@ -449,6 +487,7 @@ export class Game {
     this.bindBossSignals();
     this.hud.syncModels(this.player.modelId, this.boss.modelId);
     this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
+    this.characterSelectionModal.syncModels(this.player.modelId, this.boss.modelId);
     this.render();
     this.publishDiagnostics();
   }
@@ -468,6 +507,7 @@ export class Game {
     this.audio.dispose();
     this.vfx.dispose();
     this.settingsModal.dispose();
+    this.characterSelectionModal.dispose();
     this.mobileDeviceController.dispose();
     this.arena.dispose();
     this.player.dispose();
@@ -526,7 +566,14 @@ export class Game {
   private update(delta: number, elapsed: number): void {
     this.frame += 1;
 
-    if (this.pausedForScreenshot) {
+    if (this.pausedForScreenshot || this.characterSelectionModal.isModalOpen()) {
+      if (this.pendingResize) {
+        this.pendingResize = false;
+        if (resizeRenderer(this.renderer, this.camera, this.settingsManager.data.graphics.maxDpr)) {
+          this.cachedHalfWidth = Math.max(1, (this.canvas.clientWidth || 1280) / 2);
+          this.cachedHalfHeight = Math.max(1, (this.canvas.clientHeight || 720) / 2);
+        }
+      }
       this.profiler.markUpdateEnd();
       this.publishDiagnostics();
       return;

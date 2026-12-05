@@ -15,6 +15,7 @@ export interface UnifiedSettingsModalConfig {
   onBossModelChange: (modelId: string) => Promise<void> | void;
   onResetTrial: () => void;
   onToggleHitboxDebug: (visible?: boolean) => boolean;
+  onOpenCharacterSelect?: () => void;
 }
 
 export type SettingsTabId =

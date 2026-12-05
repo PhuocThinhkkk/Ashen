@@ -339,7 +339,7 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
       if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await expect(page.locator('#game-canvas')).toBeVisible();
 
     // Wait for game diagnostics ready
@@ -394,7 +394,7 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     page,
   }) => {
     test.setTimeout(45_000);
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => {
       const d = window.__THREE_GAME_DIAGNOSTICS__;
       return d && d.assetsLoaded === true && (d.frame ?? 0) > 10;
@@ -428,7 +428,7 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     page,
   }) => {
     test.setTimeout(45_000);
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => {
       const d = window.__THREE_GAME_DIAGNOSTICS__;
       return d && d.assetsLoaded === true && (d.frame ?? 0) > 10;
@@ -615,7 +615,7 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
       if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => {
       const d = window.__THREE_GAME_DIAGNOSTICS__;
       return d && d.assetsLoaded === true && (d.frame ?? 0) > 15;
@@ -667,7 +667,7 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     page,
   }) => {
     test.setTimeout(45_000);
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => {
       const d = window.__THREE_GAME_DIAGNOSTICS__;
       return d && d.assetsLoaded === true && (d.frame ?? 0) > 15;
@@ -730,7 +730,7 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     page,
   }) => {
     test.setTimeout(60_000);
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => {
       const d = window.__THREE_GAME_DIAGNOSTICS__;
       return d && d.assetsLoaded === true && (d.frame ?? 0) > 15;
@@ -767,7 +767,7 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     page,
   }) => {
     test.setTimeout(45_000);
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => {
       const d = window.__THREE_GAME_DIAGNOSTICS__;
       return d && d.assetsLoaded === true && (d.frame ?? 0) > 15;
@@ -812,7 +812,7 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
     page,
   }) => {
     test.setTimeout(45_000);
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => {
       const d = window.__THREE_GAME_DIAGNOSTICS__;
       return d && d.assetsLoaded === true && (d.frame ?? 0) > 15;
@@ -985,7 +985,7 @@ test.describe('FromSoftware-Style Boss AI & Strafe Subgoal Stack', () => {
       if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => {
       const d = window.__THREE_GAME_DIAGNOSTICS__;
       return d && d.assetsLoaded === true && (d.frame ?? 0) > 15;

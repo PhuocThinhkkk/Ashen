@@ -119,7 +119,7 @@ test.describe('Dynamic Boss Music System', () => {
   test('Settings Modal: Tab VIII AUDIO selector, volume persistence, and preset switching', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => window.__THREE_GAME_DIAGNOSTICS__ && window.__THREE_GAME_DIAGNOSTICS__.assetsLoaded === true,
       { timeout: 20000 },
@@ -172,7 +172,7 @@ test.describe('Dynamic Boss Music System', () => {
   test('Game Combat Encounter: Phase 1 starts, Phase 2 transitions, defeat stops music', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => window.__THREE_GAME_DIAGNOSTICS__ && window.__THREE_GAME_DIAGNOSTICS__.assetsLoaded === true,
       { timeout: 20000 },

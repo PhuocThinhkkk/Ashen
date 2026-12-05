@@ -1,3 +1,4 @@
+import { SkinRegistry } from '../../config/skins/SkinRegistry';
 import type { TabRenderContext } from './types';
 
 export function renderModelsTab(ctx: TabRenderContext): void {
@@ -11,12 +12,10 @@ export function renderModelsTab(ctx: TabRenderContext): void {
     .map((m) => `<option value="${m.id}" ${m.id === ctx.config.currentBossModel ? 'selected' : ''}>${m.name}</option>`)
     .join('');
 
-  const activePlayerName =
-    ctx.config.playerModels.find((m) => m.id === ctx.config.currentPlayerModel)?.name ??
-    ctx.config.currentPlayerModel;
-  const activeBossName =
-    ctx.config.bossModels.find((m) => m.id === ctx.config.currentBossModel)?.name ??
-    ctx.config.currentBossModel;
+  const activePlayerSkin = SkinRegistry.resolveSkin('player', ctx.config.currentPlayerModel);
+  const activeBossSkin = SkinRegistry.resolveSkin('boss', ctx.config.currentBossModel);
+  const activePlayerName = activePlayerSkin?.name ?? ctx.config.currentPlayerModel;
+  const activeBossName = activeBossSkin?.name ?? ctx.config.currentBossModel;
 
   el.innerHTML = `
     <div id="model-select-panel" class="settings-section">
@@ -28,7 +27,7 @@ export function renderModelsTab(ctx: TabRenderContext): void {
 
       <div id="model-select-body" class="model-select-body">
         <h3 class="section-title">3D CHARACTER ARMATURES</h3>
-        <p class="section-desc">Hot-swap rigged humanoid player and boss skins at runtime.</p>
+        <p class="section-desc">Hot-swap rigged humanoid player and boss skins at runtime or open the full Warrior &amp; Foe sanctuary selector.</p>
 
         <div class="control-row">
           <div class="control-info">
@@ -50,8 +49,38 @@ export function renderModelsTab(ctx: TabRenderContext): void {
           </select>
         </div>
 
-        <div id="model-select-status" class="model-status-card">
-          Active: <b>${activePlayerName}</b> vs <b>${activeBossName}</b>
+        <div class="settings-skin-preview-strip">
+          ${
+            activePlayerSkin
+              ? `<div class="settings-skin-mini-card">
+                   <img src="${activePlayerSkin.previewUrl}" alt="${activePlayerName}" />
+                   <div class="settings-skin-mini-meta">
+                     <span class="settings-skin-mini-role">WARRIOR (KNIGHT)</span>
+                     <span class="settings-skin-mini-name">${activePlayerName}</span>
+                   </div>
+                 </div>`
+              : ''
+          }
+          ${
+            activeBossSkin
+              ? `<div class="settings-skin-mini-card">
+                   <img src="${activeBossSkin.previewUrl}" alt="${activeBossName}" />
+                   <div class="settings-skin-mini-meta">
+                     <span class="settings-skin-mini-role">FOE (GUARDIAN)</span>
+                     <span class="settings-skin-mini-name">${activeBossName}</span>
+                   </div>
+                 </div>`
+              : ''
+          }
+        </div>
+
+        <div id="model-select-status" class="model-status-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;">
+          <span>Active: <b>${activePlayerName}</b> vs <b>${activeBossName}</b></span>
+          ${
+            ctx.config.onOpenCharacterSelect
+              ? '<button id="open-character-select-from-settings" class="cs-btn cs-btn-primary" type="button" style="padding:7px 14px;font-size:0.74rem;">OPEN WARRIOR &amp; FOE</button>'
+              : ''
+          }
         </div>
       </div>
     </div>
@@ -79,5 +108,12 @@ export function renderModelsTab(ctx: TabRenderContext): void {
   toggleBtn?.addEventListener('click', () => {
     const isCollapsed = bodyEl?.classList.toggle('collapsed');
     toggleBtn.textContent = isCollapsed ? 'Show' : 'Hide';
+  });
+
+  // Bind Warrior & Foe Selector launch button
+  const openSelectBtn = el.querySelector<HTMLButtonElement>('#open-character-select-from-settings');
+  openSelectBtn?.addEventListener('click', () => {
+    ctx.closeModal();
+    ctx.config.onOpenCharacterSelect?.();
   });
 }

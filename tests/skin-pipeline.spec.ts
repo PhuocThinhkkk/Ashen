@@ -18,7 +18,7 @@ test.describe('Multi-Skin Model & Weapon Socket Verification', () => {
     page.on('pageerror', (err) => errors.push(err.message));
 
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('/?quickstart=1', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;

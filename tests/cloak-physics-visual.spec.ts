@@ -12,7 +12,7 @@ test.describe('Cloak Verlet Physics & Anti-Clipping Verification', () => {
       if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const h = window.__THREE_GAME_TEST_HOOKS__ as any;

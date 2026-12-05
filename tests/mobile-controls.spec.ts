@@ -5,7 +5,7 @@ test.describe('Mobile Touch Controls, Fullscreen, and Horizontal Orientation', (
     test.setTimeout(45_000);
     // Set to landscape mobile viewport (Horizontal phone)
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
 
     await page.waitForFunction(
       () => {
@@ -92,7 +92,7 @@ test.describe('Mobile Touch Controls, Fullscreen, and Horizontal Orientation', (
     test.setTimeout(45_000);
     // Set to landscape mobile viewport
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
 
     await page.waitForFunction(
       () => {
@@ -169,7 +169,7 @@ test.describe('Mobile Touch Controls, Fullscreen, and Horizontal Orientation', (
   test('death overlay provides tap-to-restart and restart button without keyboard R', async ({ page }) => {
     // Set to landscape mobile viewport
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;
@@ -202,7 +202,7 @@ test.describe('Mobile Touch Controls, Fullscreen, and Horizontal Orientation', (
   test('quick restart button in top actions resets run during match', async ({ page }) => {
     // Set to landscape mobile viewport
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;
@@ -233,7 +233,7 @@ test.describe('Mobile Touch Controls, Fullscreen, and Horizontal Orientation', (
   });
 
   test('fullscreen button is offered in top actions bar', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;
@@ -250,7 +250,7 @@ test.describe('Mobile Touch Controls, Fullscreen, and Horizontal Orientation', (
   test('orientation prompt appears in portrait mode and hides when horizontal or dismissed', async ({ page }) => {
     // Start in portrait mode
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;
@@ -277,7 +277,7 @@ test.describe('Mobile Touch Controls, Fullscreen, and Horizontal Orientation', (
   test('touch joystick walks without draining stamina; sprint button runs and consumes stamina', async ({ page }) => {
     test.setTimeout(45_000);
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;

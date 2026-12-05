@@ -24,7 +24,7 @@ test.describe('Milestone 3 Main Game Model & Animation Integration', () => {
       failedRequests.push(`${req.method()} ${req.url()} - ${errText}`);
     });
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await expect(page.locator('#game-canvas')).toBeVisible();
 
     // 1. Wait for both GLB models to fully load
@@ -247,7 +247,7 @@ test.describe('Milestone 3 Main Game Model & Animation Integration', () => {
   });
 
   test('verifies boss attacks deal damage to player and dodge i-frames protect player', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await expect(page.locator('#game-canvas')).toBeVisible();
 
     await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.assetsLoaded === true);
@@ -314,7 +314,7 @@ test.describe('Milestone 3 Main Game Model & Animation Integration', () => {
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await expect(page.locator('#game-canvas')).toBeVisible();
 
     await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.assetsLoaded === true);
