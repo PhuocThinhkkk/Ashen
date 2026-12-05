@@ -44,6 +44,39 @@ export function renderGraphicsTab(ctx: TabRenderContext): void {
         </div>
         <input type="range" id="exposure-slider" class="settings-slider" min="0.6" max="1.8" step="0.05" value="${g.exposure}" />
       </div>
+
+      <div class="control-row">
+        <div class="control-info">
+          <span class="control-label">Environment Lighting (IBL)</span>
+          <span class="control-sub">Dark-fantasy metallic armor reflections (disable on weak GPUs)</span>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="env-lighting-toggle" ${g.environmentLighting ? 'checked' : ''} />
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-info">
+          <span class="control-label">Moonlight Sky</span>
+          <span class="control-sub">Distant lunar disc &amp; atmospheric night halo aligned with moonlight</span>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="moon-sky-toggle" ${g.moonSky ? 'checked' : ''} />
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-info">
+          <span class="control-label">Cloak Animation</span>
+          <span class="control-sub">Play baked cloth motion on knight &amp; boss cloaks</span>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="cloak-anim-toggle" ${g.cloakAnimation ? 'checked' : ''} />
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
     </div>
   `;
 
@@ -69,5 +102,20 @@ export function renderGraphicsTab(ctx: TabRenderContext): void {
     const valDisplay = el.querySelector('#exposure-val');
     if (valDisplay) valDisplay.textContent = val.toFixed(2);
     ctx.settingsManager.updateGraphics({ exposure: val });
+  });
+
+  const envLightingToggle = el.querySelector<HTMLInputElement>('#env-lighting-toggle');
+  envLightingToggle?.addEventListener('change', () => {
+    ctx.settingsManager.updateGraphics({ environmentLighting: envLightingToggle.checked });
+  });
+
+  const moonSkyToggle = el.querySelector<HTMLInputElement>('#moon-sky-toggle');
+  moonSkyToggle?.addEventListener('change', () => {
+    ctx.settingsManager.updateGraphics({ moonSky: moonSkyToggle.checked });
+  });
+
+  const cloakAnimToggle = el.querySelector<HTMLInputElement>('#cloak-anim-toggle');
+  cloakAnimToggle?.addEventListener('change', () => {
+    ctx.settingsManager.updateGraphics({ cloakAnimation: cloakAnimToggle.checked });
   });
 }

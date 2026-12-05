@@ -24,6 +24,7 @@ import { PlayerDodgeHandler } from './player/PlayerDodge';
 import { PlayerCombat } from './player/PlayerCombat';
 import { PlayerLocomotion } from './player/PlayerLocomotion';
 import { PlayerDualLayerAnimator } from './player/PlayerDualLayerAnimator';
+import { CloakTrackController } from '../utils/CloakTrackController';
 
 const _playerHitboxScratch = new THREE.Vector3();
 const _playerSegBaseScratch = new THREE.Vector3();
@@ -186,6 +187,11 @@ export class PlayerCharacter {
   public audioSystem: AudioSystem | null = null;
   private readonly loader = new GLTFLoader();
   public modelScene: THREE.Group | null = null;
+  private readonly cloakController = new CloakTrackController();
+
+  public setCloakAnimationEnabled(enabled: boolean): void {
+    this.cloakController.setEnabled(enabled);
+  }
 
   public get modelId(): string {
     return this.currentModelId;
@@ -312,7 +318,7 @@ export class PlayerCharacter {
       'handL',
     ]);
     if (this.leftHandBone) {
-      this.flaskMesh = await loadHealingFlaskMesh(this.loader);
+      this.flaskMesh = await loadHealingFlaskMesh(this.loader, this.leftHandBone);
       this.leftHandBone.add(this.flaskMesh);
       this.leftHandBone.updateMatrixWorld(true);
     }
@@ -327,7 +333,7 @@ export class PlayerCharacter {
     // 6. Parent weapon directly to socket bone (scaled to 1.4m broadsword proportion)
     if (this.handBone && this.swordObject) {
       const socketCfg = loadSocketConfig('player', DEFAULT_PLAYER_WEAPON_SOCKET);
-      applyWeaponSocketTransform(this.swordObject, socketCfg);
+      applyWeaponSocketTransform(this.swordObject, socketCfg, this.handBone);
       this.handBone.add(this.swordObject);
       this.hitboxDebugger.attachToBone(this.handBone);
       this.handBone.updateMatrixWorld(true);
@@ -336,6 +342,7 @@ export class PlayerCharacter {
 
     // 7. Setup AnimationMixer with 2-layer track splitting
     this.mixer = new THREE.AnimationMixer(this.modelScene);
+    this.cloakController.bind(this.modelScene);
 
     // 8. Setup Kinematic Combat Controller & bind armature
     this.kinematicController = new KinematicCombatController(this.mixer);
@@ -438,8 +445,9 @@ export class PlayerCharacter {
     loop: THREE.AnimationActionLoopStyles = THREE.LoopRepeat,
     clampWhenFinished = false,
     timeScale = 1.0,
+    forceRestart = false,
   ): { upper: THREE.AnimationAction | null; lower: THREE.AnimationAction | null } {
-    return this.animator.playFullBodyAction(name, fadeDuration, loop, clampWhenFinished, timeScale);
+    return this.animator.playFullBodyAction(name, fadeDuration, loop, clampWhenFinished, timeScale, forceRestart);
   }
 
   public playUpperBodyAction(
@@ -566,13 +574,11 @@ export class PlayerCharacter {
     lockedTargetPos: THREE.Vector3 | null,
     arenaRadius: number,
   ): void {
-    // 1. AnimationMixer Update
+    // 1. Sync upper/lower time & timeScale BEFORE mixer.update so both layers evaluate cleanly
+    this.animator.syncNormalizedTime();
     if (this.mixer) {
       this.mixer.update(delta);
     }
-
-    // Full-Body Sync: keep normalized time aligned when no upper override is active
-    this.animator.syncNormalizedTime();
 
     // 2. Airborne Physics & Ground Detection
     PlayerLocomotion.updateAirbornePhysics(this, delta, inputs);
@@ -633,9 +639,11 @@ export class PlayerCharacter {
       this.group.position.z = (this.group.position.z / dist) * maxR;
     }
 
-    // 7. Late-update Procedural Pitch Tilt, Kinematic Hitboxes & Blade Trail
+    // 7. Late-update Procedural Pitch Tilt, Cloak Hybrid Bias, World Matrix, Kinematic Hitboxes & Blade Trail
     // Executed AFTER mixer.update and movement/facing updates so world transforms match pose & position
     this.updateSpinePitchTilt(delta, lockedTargetPos);
+    this.cloakController.apply(delta, this.group.position, this.group.rotation.y);
+    this.modelScene?.updateMatrixWorld(true);
 
     if (this.kinematicController) {
       this.kinematicController.update(delta, this.group.rotation.y);

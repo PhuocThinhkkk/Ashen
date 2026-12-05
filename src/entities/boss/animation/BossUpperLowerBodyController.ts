@@ -110,7 +110,10 @@ export class BossUpperLowerBodyController {
           dodgeHipsTrack.values[2],
           dodgeHipsTrack.values[3],
         ).normalize();
-        const armObj = this.modelScene?.getObjectByName('Armature');
+        const armObj =
+          this.modelScene?.getObjectByName('Armature') ||
+          this.modelScene?.getObjectByName('GLTF_created_0') ||
+          this.modelScene?.children.find((c) => c.children.some((ch) => (ch as THREE.Bone).isBone));
         const qArm = armObj ? armObj.quaternion.clone() : new THREE.Quaternion();
         const wIdle = qArm.clone().multiply(qIdleHips);
         const wDodge = qArm.clone().multiply(qDodgeHips);

@@ -27,6 +27,7 @@ import { MatchPrewarmer } from './lifecycle/MatchPrewarmer';
 import { GameDiagnostics } from './lifecycle/GameDiagnostics';
 import { LockOnSystem } from './systems/LockOnSystem';
 import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
+import { createDarkFantasyEnvMap, createMoonBackdrop } from '../utils/DarkEnvironment';
 
 export const AVAILABLE_PLAYER_MODELS = [
   { id: 'knight', name: 'Knight' },
@@ -66,6 +67,7 @@ export class Game {
   private opponentSessionId = '';
 
   private moonLight!: THREE.DirectionalLight;
+  private moonBackdrop: THREE.Group | null = null;
 
   private readonly loop = new Loop(
     (delta, elapsed) => this.update(delta, elapsed),
@@ -122,6 +124,7 @@ export class Game {
   private prevBossIsPhase2 = false;
   private currentMusicTrackId = '';
   private readonly collisionContext: CollisionResolverContext;
+  private cachedDarkEnvMap: THREE.Texture | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
@@ -317,6 +320,21 @@ export class Game {
     this.applyShadowQuality(s.graphics.shadowQuality);
     resizeRenderer(this.renderer, this.camera, s.graphics.maxDpr);
 
+    if (s.graphics.environmentLighting) {
+      if (!this.cachedDarkEnvMap) {
+        this.cachedDarkEnvMap = createDarkFantasyEnvMap(this.renderer);
+      }
+      this.scene.environment = this.cachedDarkEnvMap;
+      this.scene.environmentIntensity = 1.25;
+    } else {
+      this.scene.environment = null;
+    }
+    if (this.moonBackdrop) {
+      this.moonBackdrop.visible = s.graphics.moonSky;
+    }
+    this.player.setCloakAnimationEnabled(s.graphics.cloakAnimation);
+    this.boss.setCloakAnimationEnabled(s.graphics.cloakAnimation);
+
     // Gameplay
     this.tuning.speed = s.gameplay.speed;
     this.tuning.dashMultiplier = s.gameplay.dashMultiplier;
@@ -464,7 +482,7 @@ export class Game {
     this.scene.fog = new THREE.Fog(0x0b101a, 16, 60);
 
     // 2. Ambient & Directional Moonlight
-    const hemiLight = new THREE.HemisphereLight(0x506888, 0x222a36, 1.8);
+    const hemiLight = new THREE.HemisphereLight(0x506888, 0x222a36, 0.7);
     this.scene.add(hemiLight);
 
     this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.8);
@@ -479,6 +497,11 @@ export class Game {
     this.moonLight.shadow.camera.top = 20;
     this.moonLight.shadow.camera.bottom = -20;
     this.scene.add(this.moonLight);
+
+    // Distant Moon disc + atmospheric halo aligned with moonLight
+    this.moonBackdrop = createMoonBackdrop(this.moonLight.position);
+    this.moonBackdrop.visible = this.settingsManager.data.graphics.moonSky;
+    this.scene.add(this.moonBackdrop);
 
     // Rim light from opposite angle
     const rimLight = new THREE.DirectionalLight(0x5577aa, 0.85);
@@ -534,10 +557,14 @@ export class Game {
       return;
     }
 
-    // Mouse look
+    // Mouse look & free-camera zoom
     if (this.mouseDelta.lengthSq() > 0) {
       const pitchSign = this.settingsManager.data.general.invertCameraY ? -1 : 1;
       this.cameraRig.handleMouseMove(this.mouseDelta.x, this.mouseDelta.y * pitchSign);
+    }
+    const wheelDelta = this.input.consumeWheelDelta();
+    if (wheelDelta !== 0) {
+      this.cameraRig.handleZoom(wheelDelta);
     }
 
     // 2. Lock-On Management

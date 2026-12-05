@@ -6,6 +6,15 @@
 - `npm run build` (`tsc && vite build`) passes with 0 errors.
 - All 34 Playwright tests pass 100% across desktop and mobile Chrome (`tests/boss-ai-strafe.spec.ts`, `tests/debug-tools-sandbox.spec.ts`, `tests/combat.spec.ts`).
 
+### Recent Updates (Dec 2026)
+- **Dynamic Model Pipeline (`scripts/prepare_base_model.py`, `scripts/process_mixamo.py`, `scripts/build-models.mjs`):**
+  - Supports `base.glb` / `base.fbx` / `<id>.glb` / `<id>.fbx` with heuristic bone normalization (`mixamorig:*`), cloth chain detection, Cách B retargeting, zero-based loop-closed keyframes, and minimal shoulder-loft cloak base.
+- **Runtime Cloak Physics (`src/utils/CloakTrackController.ts`):**
+  - Zero-allocation per-link spring chain (`MAX_LINKS = 8`), multi-harmonic S-curve wind flutter, and backward-walk `Hips` anti-clipping guard, toggleable via `Cloak Animation`.
+- **Dark Fantasy Atmosphere & Camera (`src/utils/DarkEnvironment.ts`, `src/systems/SoulslikeCamera.ts`, `src/core/input/DesktopInput.ts`):**
+  - HDR `PMREMGenerator` IBL + `public/assets/textures/moon.png` backdrop with independent `Environment Lighting (IBL)` and `Moonlight Sky` settings toggles.
+  - Unlocked 360° free-look camera (`minPitch = -0.58`), mouse-wheel zoom, and right-mouse drag fallback.
+
 ---
 
 ## 1. Project Overview & Architecture

@@ -14,7 +14,7 @@ const DEFAULT_CONFIG: CameraConfig = {
   defaultDistance: 4.6,
   minDistance: 2.8,
   maxDistance: 7.5,
-  minPitch: -0.15, // slightly looking up
+  minPitch: -0.58, // ~ -33 deg looking up at Moon & night sky
   maxPitch: 1.15,  // looking down
   mouseSensitivity: 0.0022,
   followLag: 0.12,
@@ -47,6 +47,7 @@ export class SoulslikeCamera {
   public yaw = 0;
   public pitch = 0.26; // ~15 degrees down
   public distance = DEFAULT_CONFIG.defaultDistance;
+  private freeDistance = DEFAULT_CONFIG.defaultDistance;
 
   public isLockedOn = false;
   private lockedTarget: THREE.Vector3 | null = null;
@@ -81,6 +82,7 @@ export class SoulslikeCamera {
     this.shakeIntensity = 0;
     this.yaw = 0;
     this.pitch = 0.26;
+    this.freeDistance = this.config.defaultDistance;
     this.distance = this.config.defaultDistance;
   }
 
@@ -102,6 +104,15 @@ export class SoulslikeCamera {
     this.yaw -= movementX * this.config.mouseSensitivity;
     this.pitch += movementY * this.config.mouseSensitivity;
     this.pitch = THREE.MathUtils.clamp(this.pitch, this.config.minPitch, this.config.maxPitch);
+  }
+
+  public handleZoom(deltaY: number): void {
+    if (this.isLockedOn) return;
+    this.freeDistance = THREE.MathUtils.clamp(
+      this.freeDistance + deltaY * 0.003,
+      this.config.minDistance,
+      this.config.maxDistance,
+    );
   }
 
   public addShake(intensity: number): void {
@@ -191,9 +202,9 @@ export class SoulslikeCamera {
         delta * LOCK_ON_CAMERA_OFFSETS.pitchLerpSpeed,
       );
     } else {
-      // Free third-person follow
+      // Free third-person follow (pure Dark Souls / Elden Ring unlocked orbit, no forced auto-centering)
       this.targetFocus.set(playerPos.x, playerPos.y + FREE_FOCUS_HEIGHT_OFFSET, playerPos.z);
-      this.distance = THREE.MathUtils.lerp(this.distance, this.config.defaultDistance, delta * 3.0);
+      this.distance = THREE.MathUtils.lerp(this.distance, this.freeDistance, delta * 6.0);
     }
 
     // Smooth focus tracking

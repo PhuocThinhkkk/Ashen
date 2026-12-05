@@ -8,6 +8,9 @@ export interface GraphicsSettings {
   maxDpr: number;
   shadowQuality: ShadowQuality;
   exposure: number;
+  environmentLighting: boolean;
+  moonSky: boolean;
+  cloakAnimation: boolean;
 }
 
 export interface VFXSettings {
@@ -67,6 +70,9 @@ export const DEFAULT_SETTINGS: GameSettingsData = {
     maxDpr: mobile ? 1.0 : (typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 2),
     shadowQuality: mobile ? 'low' : 'high',
     exposure: 1.1,
+    environmentLighting: !mobile,
+    moonSky: !mobile,
+    cloakAnimation: true,
   },
   vfx: {
     slashArcs: true,
@@ -159,6 +165,9 @@ export class SettingsManager {
       };
       this.data.graphics.shadowQuality = 'high';
       this.data.graphics.maxDpr = 2.0;
+      this.data.graphics.environmentLighting = true;
+      this.data.graphics.moonSky = true;
+      this.data.graphics.cloakAnimation = true;
     } else if (preset === 'balanced') {
       this.data.vfx = {
         slashArcs: true,
@@ -174,6 +183,9 @@ export class SettingsManager {
       };
       this.data.graphics.shadowQuality = 'medium';
       this.data.graphics.maxDpr = 1.25;
+      this.data.graphics.environmentLighting = true;
+      this.data.graphics.moonSky = true;
+      this.data.graphics.cloakAnimation = true;
     } else if (preset === 'performance') {
       this.data.vfx = {
         slashArcs: false,
@@ -189,6 +201,9 @@ export class SettingsManager {
       };
       this.data.graphics.shadowQuality = 'off';
       this.data.graphics.maxDpr = 1.0;
+      this.data.graphics.environmentLighting = false;
+      this.data.graphics.moonSky = false;
+      this.data.graphics.cloakAnimation = false;
     } else {
       this.data.vfx.preset = 'custom';
     }

@@ -100,6 +100,7 @@ export class PlayerDualLayerAnimator {
     loop: THREE.AnimationActionLoopStyles = THREE.LoopRepeat,
     clampWhenFinished = false,
     timeScale = 1.0,
+    forceRestart = false,
   ): { upper: THREE.AnimationAction | null; lower: THREE.AnimationAction | null } {
     const { upperAction, lowerAction, resolvedName } = this.findActionPair(name);
     if (!upperAction || !lowerAction) return { upper: null, lower: null };
@@ -116,10 +117,10 @@ export class PlayerDualLayerAnimator {
       this.lowerBodyAction.crossFadeTo(lowerAction, fadeDuration, false);
       lowerAction.setEffectiveTimeScale(timeScale);
       lowerAction.play();
-    } else if (!lowerAction.isRunning()) {
+    } else if (forceRestart || !lowerAction.isRunning()) {
       lowerAction.reset();
       lowerAction.setEffectiveWeight(1.0);
-      if (fadeDuration > 0) lowerAction.fadeIn(fadeDuration);
+      if (fadeDuration > 0 && !forceRestart) lowerAction.fadeIn(fadeDuration);
       lowerAction.play();
     }
 
@@ -135,10 +136,10 @@ export class PlayerDualLayerAnimator {
       this.upperBodyAction.crossFadeTo(upperAction, fadeDuration, false);
       upperAction.setEffectiveTimeScale(timeScale);
       upperAction.play();
-    } else if (!upperAction.isRunning()) {
+    } else if (forceRestart || !upperAction.isRunning()) {
       upperAction.reset();
       upperAction.setEffectiveWeight(1.0);
-      if (fadeDuration > 0) upperAction.fadeIn(fadeDuration);
+      if (fadeDuration > 0 && !forceRestart) upperAction.fadeIn(fadeDuration);
       upperAction.play();
     }
 
@@ -276,7 +277,13 @@ export class PlayerDualLayerAnimator {
 
   public syncNormalizedTime(): void {
     if (!this.isUpperBodyOverride && this.upperBodyAction && this.lowerBodyAction) {
-      this.upperBodyAction.time = this.lowerBodyAction.time;
+      this.upperBodyAction.setEffectiveTimeScale(this.lowerBodyAction.getEffectiveTimeScale());
+      const lDur = this.lowerBodyAction.getClip().duration;
+      const uDur = this.upperBodyAction.getClip().duration;
+      if (lDur > 0 && uDur > 0) {
+        const phase = this.lowerBodyAction.time / lDur;
+        this.upperBodyAction.time = phase * uDur;
+      }
     }
   }
 }

@@ -209,10 +209,17 @@ export class ModelLoader {
           const v = track.values;
           const x0 = v[0];
           const y0 = v[1];
+          const z0 = v[2];
+          // Upright GLB rigs have Hips.Y as vertical height (|y0| >= |z0|);
+          // 90°-rotated Mixamo FBX armatures have Hips.Z as vertical height.
+          const yIsVertical = Math.abs(y0) >= Math.abs(z0);
           for (let i = 0; i < v.length; i += 3) {
-            v[i] = x0;      // Lock lateral X
-            v[i + 1] = y0;  // Lock forward/backward horizontal translation Y
-            // v[i + 2] is Z (vertical height) - preserved for natural hips jumping/bobbing
+            v[i] = x0; // Lock lateral X
+            if (yIsVertical) {
+              v[i + 2] = z0; // Lock horizontal forward/backward Z, preserve vertical Y
+            } else {
+              v[i + 1] = y0; // Lock horizontal forward/backward Y, preserve vertical Z
+            }
           }
         }
       }

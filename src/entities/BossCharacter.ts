@@ -28,6 +28,7 @@ import {
   type BossRoarShockwavePrimitiveSignal,
 } from './boss/combat/BossCombatSignals';
 import { BossLocomotionAnimator, type BossLocomotionWeights } from './boss/animation/BossLocomotionAnimator';
+import { CloakTrackController } from '../utils/CloakTrackController';
 import { BossUpperLowerBodyController } from './boss/animation/BossUpperLowerBodyController';
 import { BossActionRunner } from './boss/actions/BossActionRunner';
 import { BossTwoHandIK } from './boss/BossTwoHandIK';
@@ -188,6 +189,11 @@ export class BossCharacter {
   public set isFullBodyExemptAttack(v: boolean) { this.bodyController.isFullBodyExemptAttack = v; }
   public get currentUpperActionName(): string { return this.bodyController.currentUpperActionName; }
   public set currentUpperActionName(v: string) { this.bodyController.currentUpperActionName = v; }
+  private readonly cloakController = new CloakTrackController();
+
+  public setCloakAnimationEnabled(enabled: boolean): void {
+    this.cloakController.setEnabled(enabled);
+  }
   public get currentLowerActionName(): string { return this.bodyController.currentLowerActionName; }
   public set currentLowerActionName(v: string) { this.bodyController.currentLowerActionName = v; }
   public get turnLeftAction(): THREE.AnimationAction | null { return this.bodyController.turnLeftAction; }
@@ -436,6 +442,7 @@ export class BossCharacter {
     });
 
     // 4. Locate target socket hand bone (specifically mixamorig:RightHand, RightHand, PalmR)
+    this.cloakController.bind(this.modelScene);
     this.handBone = ModelLoader.findSocketBone(this.modelScene, [
       'mixamorig:RightHand',
       'mixamorigRightHand',
@@ -452,7 +459,7 @@ export class BossCharacter {
     // 5. Parent Greatsword directly to hand bone node with local rotation/position offsets
     if (this.handBone) {
       const socketCfg = loadSocketConfig('boss', DEFAULT_BOSS_WEAPON_SOCKET);
-      applyWeaponSocketTransform(this.greatswordGroup, socketCfg);
+      applyWeaponSocketTransform(this.greatswordGroup, socketCfg, this.handBone);
       this.handBone.add(this.greatswordGroup);
       this.swordHitboxDebugger.attachToBone(this.handBone);
       this.handBone.updateMatrixWorld(true);
@@ -683,6 +690,8 @@ export class BossCharacter {
     } else if (this.state !== 'reposition') {
       this.group.position.y = 0;
     }
+    // Apply baked cloak track toggle + lightweight turn/air inertia before single world-matrix update
+    this.cloakController.apply(delta, this.group.position, this.group.rotation.y);
     // Single world-matrix update after mixer.update() so IK and weapon sockets read fresh transforms
     if (this.modelScene) {
       this.modelScene.updateMatrixWorld(true);

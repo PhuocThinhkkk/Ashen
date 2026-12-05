@@ -125,7 +125,7 @@ export class RemotePlayerProxy {
 
     if (this.handBone && this.swordObject) {
       const socketCfg = loadSocketConfig('player', DEFAULT_PLAYER_WEAPON_SOCKET);
-      applyWeaponSocketTransform(this.swordObject, socketCfg);
+      applyWeaponSocketTransform(this.swordObject, socketCfg, this.handBone);
       this.handBone.add(this.swordObject);
       this.hitboxDebugger.attachToBone(this.handBone);
       this.handBone.updateMatrixWorld(true);

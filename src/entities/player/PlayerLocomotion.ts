@@ -471,8 +471,13 @@ export class PlayerLocomotion {
 
         if (currentAnim !== targetAnim) {
           player.playAction(targetAnim, 0.15, THREE.LoopRepeat, false, animSpeed);
-        } else if (player.lowerBodyAction) {
-          player.lowerBodyAction.setEffectiveTimeScale(animSpeed);
+        } else {
+          if (player.lowerBodyAction) {
+            player.lowerBodyAction.setEffectiveTimeScale(animSpeed);
+          }
+          if (!player.isUpperBodyOverride && player.upperBodyAction) {
+            player.upperBodyAction.setEffectiveTimeScale(animSpeed);
+          }
         }
       }
     } else {

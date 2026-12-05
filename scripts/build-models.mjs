@@ -107,26 +107,29 @@ export function discoverEntities(categoryDir, animDirs, outDir, category) {
     const entityId = entry.name;
     const entityDir = path.join(categoryDir, entityId);
 
-    // Find base FBX in root of entityDir
+    // Find base FBX or GLB in root of entityDir
     const files = fs.readdirSync(entityDir, { withFileTypes: true });
-    const fbxFiles = files
-      .filter((f) => f.isFile() && f.name.toLowerCase().endsWith('.fbx'))
+    const baseCandidates = files
+      .filter((f) => f.isFile() && /\.(fbx|glb)$/i.test(f.name))
       .map((f) => f.name);
 
-    if (fbxFiles.length === 0) {
-      console.warn(`[Pipeline] Warning: No base .fbx found in ${entityDir}`);
+    if (baseCandidates.length === 0) {
+      console.warn(`[Pipeline] Warning: No base .fbx/.glb found in ${entityDir}`);
       continue;
     }
 
     // Dynamic resolution of primary base model
-    // Priority: base.fbx, <entityId>.fbx, or first alphabetical
-    let baseFileName = fbxFiles.find((f) => f.toLowerCase() === 'base.fbx');
-    if (!baseFileName) {
-      baseFileName = fbxFiles.find((f) => f.toLowerCase() === `${entityId.toLowerCase()}.fbx`);
+    // Priority: base.glb, base.fbx, <entityId>.glb, <entityId>.fbx, or first alphabetical
+    const lowerId = entityId.toLowerCase();
+    const priorityNames = ['base.glb', 'base.fbx', `${lowerId}.glb`, `${lowerId}.fbx`];
+    let baseFileName = null;
+    for (const candidate of priorityNames) {
+      baseFileName = baseCandidates.find((f) => f.toLowerCase() === candidate);
+      if (baseFileName) break;
     }
     if (!baseFileName) {
-      fbxFiles.sort();
-      baseFileName = fbxFiles[0];
+      baseCandidates.sort();
+      baseFileName = baseCandidates[0];
     }
 
     const baseFbx = path.join(entityDir, baseFileName);

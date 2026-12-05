@@ -235,7 +235,7 @@ export class RawAnimationStage {
     }
 
     if (this.playerHandBone && this.axeObject) {
-      applyWeaponSocketTransform(this.axeObject, this.playerSocket);
+      applyWeaponSocketTransform(this.axeObject, this.playerSocket, this.playerHandBone);
       this.playerHandBone.add(this.axeObject);
       this.playerHitboxDebugger.attachToBone(this.playerHandBone);
       this.diagnostics.player.weaponAttached = true;
@@ -243,9 +243,9 @@ export class RawAnimationStage {
 
     if (this.playerLeftHandBone) {
       onStatusUpdate?.('Loading health_potions.glb...');
-      this.potionObject = await loadHealingFlaskMesh(this.loader);
+      this.potionObject = await loadHealingFlaskMesh(this.loader, this.playerLeftHandBone);
       this.potionObject.visible = true;
-      applyWeaponSocketTransform(this.potionObject, this.potionSocket);
+      applyWeaponSocketTransform(this.potionObject, this.potionSocket, this.playerLeftHandBone);
       this.playerLeftHandBone.add(this.potionObject);
     }
 
@@ -366,7 +366,7 @@ export class RawAnimationStage {
     }
 
     if (this.bossHandBone && this.bossSwordGroup) {
-      applyWeaponSocketTransform(this.bossSwordGroup, this.bossSocket);
+      applyWeaponSocketTransform(this.bossSwordGroup, this.bossSocket, this.bossHandBone);
       this.bossHandBone.add(this.bossSwordGroup);
       this.bossHitboxDebugger.attachToBone(this.bossHandBone);
     }

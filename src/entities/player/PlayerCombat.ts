@@ -23,7 +23,7 @@ export class PlayerCombat {
     const totalDuration = attack.startup + attack.active + attack.recovery;
     const rawDuration = attack.isHeavy ? 137 / 60 : 77 / 60;
     const timeScale = totalDuration > 0 ? rawDuration / totalDuration : 1.65;
-    const action = player.playFullBodyAction(clipName, 0.08, THREE.LoopOnce, true, timeScale);
+    const action = player.playFullBodyAction(clipName, 0.08, THREE.LoopOnce, true, timeScale, comboStep > 1);
     if (player.kinematicController && action.upper) {
       player.kinematicController.playAction(clipName, action.upper, {
         loop: THREE.LoopOnce,

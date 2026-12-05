@@ -159,6 +159,10 @@ export class InputController {
     return target;
   }
 
+  public consumeWheelDelta(): number {
+    return this.desktop.consumeWheelDelta();
+  }
+
   public dispose(): void {
     this.desktop.dispose();
     this.touch.dispose();
