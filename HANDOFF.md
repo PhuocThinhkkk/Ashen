@@ -7,10 +7,12 @@
 - All 34 Playwright tests pass 100% across desktop and mobile Chrome (`tests/boss-ai-strafe.spec.ts`, `tests/debug-tools-sandbox.spec.ts`, `tests/combat.spec.ts`).
 
 ### Recent Updates (Dec 2026)
-- **Dynamic Model Pipeline (`scripts/prepare_base_model.py`, `scripts/process_mixamo.py`, `scripts/build-models.mjs`):**
-  - Supports `base.glb` / `base.fbx` / `<id>.glb` / `<id>.fbx` with heuristic bone normalization (`mixamorig:*`), cloth chain detection, Cách B retargeting, zero-based loop-closed keyframes, and minimal shoulder-loft cloak base.
-- **Runtime Cloak Physics (`src/utils/CloakTrackController.ts`):**
-  - Zero-allocation per-link spring chain (`MAX_LINKS = 8`), multi-harmonic S-curve wind flutter, and backward-walk `Hips` anti-clipping guard, toggleable via `Cloak Animation`.
+- **Multi-Skin Pipeline (`npm run skins:build`, `scripts/build-skins.mjs`, `scripts/generate_skin_metadata.py`, `scripts/render-skin-previews.mjs`, `scripts/process_mixamo.py`):**
+  - Organizes raw skins into `assets/raw/models/{players/knight,bosses/titan}/skins/{pub,priv}/<skin_id>/model.glb`, batch-merges shared Mixamo NLA clips preserving `dyn_*` cloth chains & `bone.userData`, calibrates anatomical `skin.json` sockets + `colliderScale`, and renders `512x512` `preview.png` thumbnails (see `docs/SKIN_PIPELINE.md`).
+- **Unified Data-Driven Cloth Physics (`src/utils/CloakTrackController.ts`):**
+  - Zero-allocation world-space Verlet & 7-capsule solver for branching `dyn_(cape|skirt|hair|acc)_<chainId>_<index>` bones with per-skin `colliderScale`, `clothOverrides`, and O(1) early exit when zero cloth bones are present.
+- **Elden Ring-Style Gothic UI (`src/ui/CharacterSelectionModal.ts`):**
+  - Two-tier Warrior & Foe selector with Knight Character Base (9 attributes & equipment) and horizontal skin carousels for both roles.
 - **Dark Fantasy Atmosphere & Camera (`src/utils/DarkEnvironment.ts`, `src/systems/SoulslikeCamera.ts`, `src/core/input/DesktopInput.ts`):**
   - HDR `PMREMGenerator` IBL + `public/assets/textures/moon.png` backdrop with independent `Environment Lighting (IBL)` and `Moonlight Sky` settings toggles.
   - Unlocked 360° free-look camera (`minPitch = -0.58`), mouse-wheel zoom, and right-mouse drag fallback.
@@ -134,8 +136,8 @@ souls-browser/
 │   └── assets/
 │       ├── items/             # Optimized item GLBs (health_potions.glb)
 │       ├── models/
-│       │   ├── players/       # Standardized player GLBs (knight.glb, samurai.glb)
-│       │   └── bosses/        # Standardized boss GLBs (titan.glb)
+│       │   ├── players/knight/skins/{pub,priv}/<skin_id>/  # Runtime bundles (model.glb, skin.json, preview.png)
+│       │   └── bosses/titan/skins/{pub,priv}/<skin_id>/    # Runtime bundles (pub/malakhor + priv/adam_smasher)
 │       └── sfx/               # Web Audio sound effects
 ├── src/
 │   ├── asset-test/            # Isolated dual-track animation & socket inspection harness

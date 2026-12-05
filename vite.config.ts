@@ -2,9 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
-const VIRTUAL_SKIN_REGISTRY_ID = 'virtual:skin-registry';
-const RESOLVED_SKIN_REGISTRY_ID = `\0${VIRTUAL_SKIN_REGISTRY_ID}`;
-
 interface RawSkinRecord {
   id: string;
   name: string;
@@ -81,19 +78,6 @@ function skinRegistryPlugin(): Plugin {
     configResolved(config) {
       publicModelsDir = path.resolve(config.root, 'public', 'assets', 'models');
     },
-    resolveId(id) {
-      if (id === VIRTUAL_SKIN_REGISTRY_ID) {
-        return RESOLVED_SKIN_REGISTRY_ID;
-      }
-      return undefined;
-    },
-    load(id) {
-      if (id === RESOLVED_SKIN_REGISTRY_ID) {
-        const skins = scanRuntimeSkins(publicModelsDir);
-        return `export const discoveredSkins = ${JSON.stringify(skins, null, 2)};`;
-      }
-      return undefined;
-    },
     transform(code, id) {
       const cleanId = id.split('?')[0].replace(/\\/g, '/');
       if (cleanId.endsWith('/src/config/skins/SkinRegistry.ts')) {
@@ -110,8 +94,6 @@ function skinRegistryPlugin(): Plugin {
       const handleFsChange = (filePath: string) => {
         const norm = filePath.replace(/\\/g, '/');
         if (norm.startsWith(normalizedModelsDir) && (norm.endsWith('skin.json') || norm.endsWith('model.glb') || norm.endsWith('preview.png'))) {
-          const virtualMod = server.moduleGraph.getModuleById(RESOLVED_SKIN_REGISTRY_ID);
-          if (virtualMod) server.moduleGraph.invalidateModule(virtualMod);
           const regPath = path.resolve(process.cwd(), 'src/config/skins/SkinRegistry.ts').replace(/\\/g, '/');
           const regMod = server.moduleGraph.getModuleById(regPath);
           if (regMod) server.moduleGraph.invalidateModule(regMod);
