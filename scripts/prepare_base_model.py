@@ -29,7 +29,7 @@ except ImportError:
     bpy = None
 
 
-CLOTH_BONE_RE = re.compile(r"(c_tail|cloak|cape|cloth|scarf|ribbon|skirt)", re.IGNORECASE)
+CLOTH_BONE_RE = re.compile(r"(^dyn_(?:cape|skirt|hair|acc)_|c_tail|cloak|cape|cloth|scarf|ribbon|skirt)", re.IGNORECASE)
 
 
 def _strip_bone_affixes(name: str) -> tuple[str, str]:

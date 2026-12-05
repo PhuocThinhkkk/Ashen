@@ -94,15 +94,27 @@ function skinRegistryPlugin(): Plugin {
       }
       return undefined;
     },
+    transform(code, id) {
+      const cleanId = id.split('?')[0].replace(/\\/g, '/');
+      if (cleanId.endsWith('/src/config/skins/SkinRegistry.ts')) {
+        const skins = scanRuntimeSkins(publicModelsDir);
+        return {
+          code: `const __VITE_SKIN_REGISTRY__ = ${JSON.stringify(skins, null, 2)};\n${code}`,
+          map: null,
+        };
+      }
+      return null;
+    },
     configureServer(server) {
       const normalizedModelsDir = publicModelsDir.replace(/\\/g, '/');
       const handleFsChange = (filePath: string) => {
         const norm = filePath.replace(/\\/g, '/');
         if (norm.startsWith(normalizedModelsDir) && (norm.endsWith('skin.json') || norm.endsWith('model.glb') || norm.endsWith('preview.png'))) {
-          const mod = server.moduleGraph.getModuleById(RESOLVED_SKIN_REGISTRY_ID);
-          if (mod) {
-            server.moduleGraph.invalidateModule(mod);
-          }
+          const virtualMod = server.moduleGraph.getModuleById(RESOLVED_SKIN_REGISTRY_ID);
+          if (virtualMod) server.moduleGraph.invalidateModule(virtualMod);
+          const regPath = path.resolve(process.cwd(), 'src/config/skins/SkinRegistry.ts').replace(/\\/g, '/');
+          const regMod = server.moduleGraph.getModuleById(regPath);
+          if (regMod) server.moduleGraph.invalidateModule(regMod);
         }
       };
       server.watcher.on('add', handleFsChange);

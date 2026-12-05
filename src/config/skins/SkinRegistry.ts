@@ -1,16 +1,63 @@
-import { discoveredSkins } from 'virtual:skin-registry';
 import {
   DEFAULT_BOSS_WEAPON_SOCKET,
   DEFAULT_PLAYER_POTION_SOCKET,
   DEFAULT_PLAYER_WEAPON_SOCKET,
+  type WeaponSocketTransform,
 } from '../../combat/WeaponSocketConfig';
 import { getAssetUrl } from '../../utils/assetPath';
 import type {
+  ClothOverrideConfig,
   PlayerClassDefinition,
   PlayerClassId,
   SkinEntry,
   SkinRole,
+  SkinVisibility,
 } from './SkinTypes';
+
+export interface DiscoveredSkinRecord {
+  id: string;
+  name: string;
+  description: string;
+  role: SkinRole;
+  classId: string;
+  visibility: SkinVisibility;
+  entityId: string;
+  hasPreview: boolean;
+  weaponSocket?: WeaponSocketTransform;
+  potionSocket?: WeaponSocketTransform;
+  colliderScale?: number;
+  clothOverrides?: Record<string, ClothOverrideConfig>;
+}
+
+declare const __VITE_SKIN_REGISTRY__: DiscoveredSkinRecord[] | undefined;
+
+const NODE_FALLBACK_SKINS: DiscoveredSkinRecord[] = [
+  {
+    id: 'ashen_knight',
+    name: 'Ashen Knight',
+    description: 'Weathered sanctuary plate paired with a flowing crimson-trimmed mantle.',
+    role: 'player',
+    classId: 'knight',
+    visibility: 'pub',
+    entityId: 'knight',
+    hasPreview: true,
+    colliderScale: 1.0,
+  },
+  {
+    id: 'malakhor',
+    name: 'Malakhor, The Ashen Knight',
+    description: 'Towering sentinel of the Ashen Sanctuary wielding a colossal greatsword.',
+    role: 'boss',
+    classId: 'titan',
+    visibility: 'pub',
+    entityId: 'titan',
+    hasPreview: true,
+    colliderScale: 1.0,
+  },
+];
+
+const discoveredSkins: DiscoveredSkinRecord[] =
+  typeof __VITE_SKIN_REGISTRY__ !== 'undefined' ? __VITE_SKIN_REGISTRY__ : NODE_FALLBACK_SKINS;
 
 export const DEFAULT_PLAYER_CLASS_ID: PlayerClassId = 'knight';
 export const DEFAULT_PLAYER_SKIN_ID = 'ashen_knight';
@@ -43,7 +90,7 @@ export const PLAYER_CLASSES: readonly PlayerClassDefinition[] = Object.freeze([
   },
 ]);
 
-function buildSkinEntry(rec: (typeof discoveredSkins)[number]): SkinEntry {
+function buildSkinEntry(rec: DiscoveredSkinRecord): SkinEntry {
   const category = rec.role === 'boss' ? 'bosses' : 'players';
   const baseFolder = `assets/models/${category}/${rec.entityId}/skins/${rec.visibility}/${rec.id}`;
   return {

@@ -6,21 +6,21 @@
   "classId": "knight",
   "weaponSocket": {
     "posX": -31.7,
-    "posY": 23,
+    "posY": 23.0,
     "posZ": -3.3,
-    "rotX": -80,
-    "rotY": -72,
-    "rotZ": 174,
-    "scale": 53
+    "rotX": -80.0,
+    "rotY": -72.0,
+    "rotZ": 174.0,
+    "scale": 53.0
   },
   "potionSocket": {
     "posX": -3.3,
     "posY": 16.4,
     "posZ": -3.3,
-    "rotX": -96,
-    "rotY": 95,
-    "rotZ": 84,
-    "scale": 20
+    "rotX": -96.0,
+    "rotY": 95.0,
+    "rotZ": 84.0,
+    "scale": 20.0
   },
   "colliderScale": 1.0
 }

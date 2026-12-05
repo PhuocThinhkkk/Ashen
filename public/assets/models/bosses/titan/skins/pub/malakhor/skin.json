@@ -5,13 +5,13 @@
   "role": "boss",
   "classId": "titan",
   "weaponSocket": {
-    "posX": 12,
+    "posX": 12.0,
     "posY": 5.5,
     "posZ": -3.3,
-    "rotX": -166,
-    "rotY": 7,
-    "rotZ": 113,
-    "scale": 143
+    "rotX": -166.0,
+    "rotY": 7.0,
+    "rotZ": 113.0,
+    "scale": 143.0
   },
   "colliderScale": 1.0
 }

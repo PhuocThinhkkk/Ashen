@@ -148,6 +148,7 @@ def parse_args():
     anims_dir = None
     output_glb = None
     category = "auto"
+    preserve_raw_rig = False
 
     i = 0
     while i < len(raw_args):
@@ -164,6 +165,9 @@ def parse_args():
         elif arg in ("--category", "-c") and i + 1 < len(raw_args):
             category = raw_args[i + 1].lower()
             i += 2
+        elif arg == "--preserve-raw-rig":
+            preserve_raw_rig = True
+            i += 1
         else:
             # Positional arguments fallback
             if base_fbx is None:
@@ -178,7 +182,7 @@ def parse_args():
         print(
             "Error: Missing required arguments.\n"
             "Usage: blender --background --python scripts/process_mixamo.py -- "
-            "--base <base_fbx> --anims <anims_dir> --output <output_glb>",
+            "--base <base_fbx> --anims <anims_dir> --output <output_glb> [--preserve-raw-rig]",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -194,7 +198,7 @@ def parse_args():
         elif "boss" in anims_str:
             category = "boss"
 
-    return base_path, anims_path, output_path, category
+    return base_path, anims_path, output_path, category, preserve_raw_rig
 
 
 def clear_scene():
@@ -281,9 +285,9 @@ def _compute_hand_axis(arm, side):
     return v.normalized()
 
 
-def _retarget_and_bake_action(src_arm, src_action, tgt_arm, std_name, cloth_chains):
+def _retarget_and_bake_action(src_arm, src_action, tgt_arm, std_name, cloth_chains, preserve_cloth_bones=False):
     """Retargets Mixamo src_action onto tgt_arm (preserving original rig + weights)
-    and bakes 2-pass damped cloth physics onto all dynamically detected cloth chains."""
+    and optionally bakes 2-pass damped cloth physics onto cloth chains when not preserving raw cloth."""
     if not src_arm.animation_data:
         src_arm.animation_data_create()
     src_arm.animation_data.action = src_action
@@ -487,8 +491,8 @@ def _retarget_and_bake_action(src_arm, src_action, tgt_arm, std_name, cloth_chai
         spine_forwards.append(fwd)
         spine_rights.append(rgt)
 
-    # Pass 2: Bake clean minimal rest-drape base onto cloth chains (rich flutter & anti-clip run in CloakTrackController)
-    if cloth_bone_chains and len(spine_positions) >= 2:
+    # Pass 2: Bake clean minimal rest-drape base onto cloth chains unless preserving raw dyn_* bones untouched
+    if (not preserve_cloth_bones) and cloth_bone_chains and len(spine_positions) >= 2:
         # Only Link 0 gets shoulder clearance loft so lower links hang smoothly without scorpion-tail upward curl
         base_loft_weights = [1.0, 0.12, -0.06, -0.08]
         wave_amp_weights = [0.25, 0.45, 0.68, 0.88]
@@ -582,7 +586,7 @@ def _retarget_and_bake_action(src_arm, src_action, tgt_arm, std_name, cloth_chai
 
 
 def main():
-    base_fbx, anims_dir, output_glb, category = parse_args()
+    base_fbx, anims_dir, output_glb, category, preserve_raw_rig = parse_args()
 
     if not base_fbx.exists():
         print(f"Error: Base FBX file not found: {base_fbx}", file=sys.stderr)
@@ -602,10 +606,13 @@ def main():
         print("Error: Could not find ARMATURE object in base model.", file=sys.stderr)
         sys.exit(1)
 
-    print(f"[Blender Pipeline] Found main armature: '{main_armature.name}' (category: {category})")
+    print(f"[Blender Pipeline] Found main armature: '{main_armature.name}' (category: {category}, preserve_raw_rig: {preserve_raw_rig})")
 
-    # Locate all character meshes (supports both single-mesh FBX and multi-mesh GLB)
-    char_meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    # Locate all character meshes (supports both single-mesh FBX and multi-mesh GLB), excluding debug artifacts
+    char_meshes = [
+        o for o in bpy.data.objects
+        if o.type == "MESH" and not any(k in o.name.lower() or k in o.data.name.lower() for k in ("icosphere", "hand_shape"))
+    ]
     keep_objects = set(char_meshes)
     keep_objects.add(main_armature)
     if main_armature.parent is not None:
@@ -617,14 +624,20 @@ def main():
             print(f"[Blender Pipeline] Purging non-character object: '{obj.name}' ({obj.type})")
             bpy.data.objects.remove(obj, do_unlink=True)
 
-    renamed_bones = normalize_armature_bones(main_armature)
-    if renamed_bones:
-        print(f"[Blender Pipeline] Auto-renamed {len(renamed_bones)} humanoid bones to mixamorig:*")
+    if preserve_raw_rig:
+        renamed_bones = {}
+        # Clear only residual actions from raw model before merging tracks
+        for act in list(bpy.data.actions):
+            bpy.data.actions.remove(act)
+    else:
+        renamed_bones = normalize_armature_bones(main_armature)
+        if renamed_bones:
+            print(f"[Blender Pipeline] Auto-renamed {len(renamed_bones)} humanoid bones to mixamorig:*")
 
     cloth_chains = detect_cloth_chains(main_armature)
-    uses_custom_retarget = base_fbx.suffix.lower() in (".glb", ".gltf") or bool(cloth_chains) or bool(renamed_bones)
+    uses_custom_retarget = preserve_raw_rig or base_fbx.suffix.lower() in (".glb", ".gltf") or bool(cloth_chains) or bool(renamed_bones)
     if uses_custom_retarget:
-        print(f"[Blender Pipeline] Enabling Cách B retargeting (detected {len(cloth_chains)} cloth chain(s): {cloth_chains})")
+        print(f"[Blender Pipeline] Enabling Cach B retargeting (detected {len(cloth_chains)} cloth chain(s): {cloth_chains})")
 
     # Reset emission on all materials so character doesn't blow out into a blinding white mesh
     for mat in list(bpy.data.materials):
@@ -736,7 +749,9 @@ def main():
             continue
 
         if uses_custom_retarget and src_arm is not None:
-            act_to_use = _retarget_and_bake_action(src_arm, best_act, main_armature, std_name, cloth_chains)
+            act_to_use = _retarget_and_bake_action(
+                src_arm, best_act, main_armature, std_name, cloth_chains, preserve_cloth_bones=preserve_raw_rig
+            )
             assigned_actions.add(best_act)
         else:
             act_to_use = best_act
@@ -800,6 +815,7 @@ def main():
         use_selection=True,
         export_animations=True,
         export_nla_strips=True,
+        export_extras=True,
         export_def_bones=False,
         export_cameras=False,
         export_lights=False,
