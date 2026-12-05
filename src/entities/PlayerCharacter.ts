@@ -352,7 +352,10 @@ export class PlayerCharacter {
 
     // 7. Setup AnimationMixer with 2-layer track splitting
     this.mixer = new THREE.AnimationMixer(this.modelScene);
-    this.cloakController.bind(this.modelScene);
+    this.cloakController.bind(this.modelScene, {
+      colliderScale: skinEntry?.colliderScale,
+      clothOverrides: skinEntry?.clothOverrides,
+    });
 
     // 8. Setup Kinematic Combat Controller & bind armature
     this.kinematicController = new KinematicCombatController(this.mixer);

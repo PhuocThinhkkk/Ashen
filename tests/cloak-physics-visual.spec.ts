@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
 
 test.describe('Cloak Verlet Physics & Anti-Clipping Verification', () => {
   test('verifies dynamic cloak movement, S-curve curvature, and zero backward clipping with screenshots', async ({
@@ -94,6 +96,31 @@ test.describe('Cloak Verlet Physics & Anti-Clipping Verification', () => {
     expect(backDiag.player.bendAnglesDeg[0]).toBeLessThan(56);
     expect(backDiag.player.minBackClearance).toBeGreaterThanOrEqual(0.15);
     expect(idleB.boss.chainCount).toBeGreaterThanOrEqual(1);
+
+    // Optional priv skin coverage: Vagrant Knight (scaled colliders) & Adam Smasher (0-bone O(1) early exit)
+    const hasVagrant = fs.existsSync(
+      path.join(process.cwd(), 'public/assets/models/players/knight/skins/priv/vagrant_knight/model.glb'),
+    );
+    const hasSmasher = fs.existsSync(
+      path.join(process.cwd(), 'public/assets/models/bosses/titan/skins/priv/adam_smasher/model.glb'),
+    );
+
+    if (hasVagrant) {
+      await page.evaluate(() => (window.__THREE_GAME_TEST_HOOKS__ as any).setPlayerModel('vagrant_knight'));
+      await page.waitForTimeout(450);
+      const vkDiag = await page.evaluate(() => (window.__THREE_GAME_TEST_HOOKS__ as any).getCloakDiagnostics());
+      expect(vkDiag.player.chainCount).toBeGreaterThanOrEqual(1);
+      expect(vkDiag.player.nodeWorldPositions.length).toBe(5);
+    }
+
+    if (hasSmasher) {
+      await page.evaluate(() => (window.__THREE_GAME_TEST_HOOKS__ as any).setBossModel('adam_smasher'));
+      await page.waitForTimeout(450);
+      const smashDiag = await page.evaluate(() => (window.__THREE_GAME_TEST_HOOKS__ as any).getCloakDiagnostics());
+      expect(smashDiag.boss.chainCount).toBe(0);
+      expect(smashDiag.boss.nodeWorldPositions.length).toBe(0);
+    }
+
     expect(consoleErrors).toEqual([]);
   });
 });

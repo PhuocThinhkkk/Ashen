@@ -448,7 +448,10 @@ export class BossCharacter {
     });
 
     // 4. Locate target socket hand bone (specifically mixamorig:RightHand, RightHand, PalmR)
-    this.cloakController.bind(this.modelScene);
+    this.cloakController.bind(this.modelScene, {
+      colliderScale: skinEntry?.colliderScale,
+      clothOverrides: skinEntry?.clothOverrides,
+    });
     this.handBone = ModelLoader.findSocketBone(this.modelScene, [
       'mixamorig:RightHand',
       'mixamorigRightHand',
