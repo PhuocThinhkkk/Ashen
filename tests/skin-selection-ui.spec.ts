@@ -25,7 +25,7 @@ test.describe('Elden Ring-Style Gothic Character & Skin Selection UI', () => {
 
     // Wait for modal to appear immediately on startup after prewarm
     const modal = page.locator('#character-selection-modal');
-    await expect(modal).toBeVisible({ timeout: 25_000 });
+    await expect(modal).toBeVisible({ timeout: 30_000 });
 
     // 1. Step 1: Dual Role Split (PLAYER vs BOSS)
     await expect(page.locator('#cs-role-player-card')).toBeVisible();

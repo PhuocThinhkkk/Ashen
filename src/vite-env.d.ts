@@ -143,25 +143,3 @@ declare module '*.glsl' {
   export default content;
 }
 
-declare module 'virtual:skin-registry' {
-  import type { ClothOverrideConfig, SkinRole, SkinVisibility } from './config/skins/SkinTypes';
-  import type { WeaponSocketTransform } from './combat/WeaponSocketConfig';
-
-  export interface DiscoveredSkinRecord {
-    id: string;
-    name: string;
-    description: string;
-    role: SkinRole;
-    classId: string;
-    visibility: SkinVisibility;
-    entityId: string;
-    hasPreview: boolean;
-    weaponSocket: WeaponSocketTransform;
-    potionSocket?: WeaponSocketTransform;
-    colliderScale: number;
-    clothOverrides?: Record<string, ClothOverrideConfig>;
-  }
-
-  export const discoveredSkins: DiscoveredSkinRecord[];
-}
-
