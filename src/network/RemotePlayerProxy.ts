@@ -21,7 +21,8 @@ export class RemotePlayerProxy {
   public maxStamina = 100;
   public isInvulnerable = false;
   public isLoaded = false;
-  public modelId = 'samurai';
+  public isHitboxActive = false;
+  public modelId = 'ashen_knight';
 
   public targetPosition = new THREE.Vector3(0, 0, -7);
   public targetRotationY = Math.PI;
@@ -41,9 +42,8 @@ export class RemotePlayerProxy {
     size: new THREE.Vector3(0.28, 1.4, 0.28),
     offset: new THREE.Vector3(0, 0.7, 0),
   });
-  public isHitboxActive = false;
 
-  constructor(initialModelId = 'samurai') {
+  constructor(initialModelId = 'ashen_knight') {
     this.modelId = initialModelId;
     void this.loadModel(initialModelId);
   }

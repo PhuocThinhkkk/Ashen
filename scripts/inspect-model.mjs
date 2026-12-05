@@ -11,9 +11,8 @@
  *
  * Usage:
  *   node scripts/inspect-model.mjs                               # Inspects all compiled models
- *   node scripts/inspect-model.mjs public/assets/models/players/knight.glb
- *   node scripts/inspect-model.mjs public/assets/models/bosses/titan.glb
- *   npm run inspect:model -- public/assets/models/players/samurai.glb
+ *   node scripts/inspect-model.mjs public/assets/models/players/knight/skins/pub/ashen_knight/model.glb
+ *   node scripts/inspect-model.mjs public/assets/models/bosses/titan/skins/pub/malakhor/model.glb
  */
 
 import fs from 'node:fs';

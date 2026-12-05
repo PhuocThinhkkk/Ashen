@@ -1,0 +1,17 @@
+{
+  "id": "malakhor",
+  "name": "Malakhor, The Ashen Knight",
+  "description": "Towering sentinel of the Ashen Sanctuary wielding a colossal greatsword.",
+  "role": "boss",
+  "classId": "titan",
+  "weaponSocket": {
+    "posX": 12,
+    "posY": 5.5,
+    "posZ": -3.3,
+    "rotX": -166,
+    "rotY": 7,
+    "rotZ": 113,
+    "scale": 143
+  },
+  "colliderScale": 1.0
+}

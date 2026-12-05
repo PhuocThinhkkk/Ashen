@@ -233,5 +233,18 @@ export function installGameTestHooks(game: Game): void {
     transitionToBossPhase2: () => g.audio.transitionToBossPhase2(),
     getMobileDeviceController: () => g.mobileDeviceController,
     getAudioDiagnostics: () => g.audio.getAudioDiagnostics(),
+    getCloakDiagnostics: () => ({
+      player: g.player.getCloakDiagnostics(),
+      boss: g.boss.getCloakDiagnostics(),
+    }),
+    setCameraOrbit: (yaw: number, pitch: number, dist?: number) => {
+      g.cameraRig.yaw = yaw;
+      g.cameraRig.pitch = pitch;
+      if (typeof dist === 'number') {
+        g.cameraRig.distance = dist;
+      }
+      g.cameraRig.snapTo(g.player.group.position, g.arena.radius);
+      g.render();
+    },
   };
 }

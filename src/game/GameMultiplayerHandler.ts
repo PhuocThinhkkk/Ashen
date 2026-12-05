@@ -61,7 +61,7 @@ export class GameMultiplayerHandler {
     // Spawn or update remote player proxy
     const oppSpawn = isHost ? new THREE.Vector3(0, 0, -7) : new THREE.Vector3(0, 0, 7);
     if (!g.remotePlayer) {
-      g.remotePlayer = new RemotePlayerProxy(isHost ? 'samurai' : 'knight');
+      g.remotePlayer = new RemotePlayerProxy('ashen_knight');
       g.remotePlayer.setVfx(g.vfx);
       g.scene.add(g.remotePlayer.group);
     }

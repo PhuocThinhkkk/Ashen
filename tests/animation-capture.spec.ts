@@ -87,9 +87,9 @@ test.describe('Automated Animation Mid-Frame Visual Validation Tool', () => {
       expect(fs.statSync(filePath).size).toBeGreaterThan(1000);
     }
 
-    // 4. Test Samurai model mid-frame captures
+    // 4. Test Knight default skin mid-frame captures
     await page.evaluate(async () => {
-      await window.__ASSET_TEST__?.switchPlayerModel('samurai');
+      await window.__ASSET_TEST__?.switchPlayerModel('ashen_knight');
       window.__ASSET_TEST__?.setCamera('player');
     });
 
@@ -98,7 +98,7 @@ test.describe('Automated Animation Mid-Frame Visual Validation Tool', () => {
         return await window.__ASSET_TEST__?.pauseAtMidFrame('player', c);
       }, clip);
 
-      const filePath = path.join(OUTPUT_DIR, `samurai-${clip}.png`);
+      const filePath = path.join(OUTPUT_DIR, `knight-${clip}.png`);
       await page.screenshot({ path: filePath, fullPage: true });
 
       expect(fs.existsSync(filePath)).toBe(true);

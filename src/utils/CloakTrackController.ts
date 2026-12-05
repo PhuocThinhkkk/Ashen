@@ -237,4 +237,14 @@ export class CloakTrackController {
       }
     }
   }
+
+  public getDiagnostics() {
+    return {
+      chainCount: this.entries.length > 0 ? 1 : 0,
+      nodeWorldPositions: [] as Array<{ x: number; y: number; z: number }>,
+      segmentAnglesFromDownDeg: [] as number[],
+      bendAnglesDeg: [] as number[],
+      minBackClearance: -1,
+    };
+  }
 }

@@ -50,13 +50,13 @@ export class CombatDuelStage {
   }
 
   public async init(scene: THREE.Scene): Promise<void> {
-    this.logicPlayer = new PlayerCharacter('knight');
+    this.logicPlayer = new PlayerCharacter('ashen_knight');
     await this.logicPlayer.loadPromise;
     this.logicPlayer.group.position.copy(CONFIG.track2.playerHome);
     this.logicPlayer.group.rotation.y = 0;
     scene.add(this.logicPlayer.group);
 
-    this.logicBoss = new BossCharacter('titan');
+    this.logicBoss = new BossCharacter('malakhor');
     await this.logicBoss.loadPromise;
     this.logicBoss.group.position.copy(CONFIG.track2.bossHome);
     this.logicBoss.group.rotation.y = 0; // ModelScene already has Math.PI, group rot 0 faces -Z
@@ -66,7 +66,7 @@ export class CombatDuelStage {
     scene.add(this.bossWeaponVisualizer.group);
   }
 
-  public async switchPlayerModel(modelId: 'knight' | 'samurai'): Promise<void> {
+  public async switchPlayerModel(modelId: string): Promise<void> {
     if (!this.logicPlayer) return;
     await this.logicPlayer.loadModel(modelId);
     this.logicPlayer.group.position.copy(CONFIG.track2.playerHome);

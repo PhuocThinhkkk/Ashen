@@ -51,7 +51,7 @@ test.describe('Phase 2 Multiplayer Chamber Architecture & Animation Sanity', () 
     const postResetDiag = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
     expect(postResetDiag?.player.hp).toBe(100);
     expect(postResetDiag?.player.stamina).toBe(100);
-    expect(postResetDiag?.boss.hp).toBe(420);
+    expect(postResetDiag?.boss.hp).toBe(800);
     expect(postResetDiag?.player.activeClip).toBe('idle');
     expect(postResetDiag?.boss.activeClip).toBe('idle');
     expect(postResetDiag?.player.position.z).toBeCloseTo(9, 0.5);

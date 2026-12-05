@@ -32,7 +32,7 @@ export class RawAnimationStage {
     loaded: false,
     error: null,
     player: {
-      modelId: 'knight',
+      modelId: 'ashen_knight',
       bonesCount: 0,
       clips: [],
       activeClip: '',
@@ -41,7 +41,7 @@ export class RawAnimationStage {
       handBoneFound: false,
     },
     boss: {
-      modelId: 'titan',
+      modelId: 'malakhor',
       bonesCount: 0,
       clips: [],
       activeClip: '',
@@ -106,18 +106,18 @@ export class RawAnimationStage {
     onStatusUpdate?: (status: string, isError?: boolean) => void,
   ): Promise<void> {
     this.scene = scene;
-    await this.loadPlayer('knight', onStatusUpdate);
+    await this.loadPlayer('ashen_knight', onStatusUpdate);
     await this.loadBoss(onStatusUpdate);
   }
 
   /**
-   * [Purpose]: Loads and initializes the player character model rig, animation mixer, and socket attachments.
-   * @condition Invoked during Track 1 stage setup or when switching player models ('knight' | 'samurai').
-   * @param modelId Model identifier string and optional onStatusUpdate progress callback.
+   * [Purpose]: Loads and initializes the player character skin rig, animation mixer, and socket attachments.
+   * @condition Invoked during Track 1 stage setup or when switching player skins.
+   * @param modelId Skin or model identifier string and optional onStatusUpdate progress callback.
    * @returns Promise resolving when the player GLTF is loaded, configured, and bound to the scene.
    */
   public async loadPlayer(
-    modelId: 'knight' | 'samurai',
+    modelId: string,
     onStatusUpdate?: (status: string, isError?: boolean) => void,
   ): Promise<void> {
     if (!this.scene) return;
@@ -147,7 +147,9 @@ export class RawAnimationStage {
       this.currentPlayerScene = null;
     }
 
-    const playerGltf = await this.loader.loadAsync(getAssetUrl(`assets/models/players/${modelId}.glb`));
+    const skinEntry = ModelLoader.getSkinEntry('player', modelId);
+    const resolvedId = skinEntry?.id ?? modelId;
+    const playerGltf = await ModelLoader.loadModel('player', resolvedId);
     this.currentPlayerScene = playerGltf.scene;
     this.currentPlayerScene.position.copy(CONFIG.track1.playerPos);
 
@@ -260,7 +262,7 @@ export class RawAnimationStage {
     }
 
     this.playPlayerAnimation('idle');
-    this.diagnostics.player.modelId = modelId;
+    this.diagnostics.player.modelId = resolvedId;
   }
 
   /**
@@ -283,7 +285,7 @@ export class RawAnimationStage {
       this.scene.remove(this.currentBossScene);
     }
 
-    const bossGltf = await this.loader.loadAsync(getAssetUrl('assets/models/bosses/titan.glb'));
+    const bossGltf = await ModelLoader.loadModel('boss', 'malakhor');
     this.currentBossScene = bossGltf.scene;
     this.currentBossScene.position.copy(CONFIG.track1.bossPos);
 

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { SkinRegistry } from '../config/skins/SkinRegistry';
+import type { SkinEntry } from '../config/skins/SkinTypes';
 import { getAssetUrl } from './assetPath';
 export { splitClipByBodyPart, isLowerBodyBone } from './AnimationSplitter';
 
@@ -8,13 +10,18 @@ export type EntityType = 'player' | 'boss';
 export class ModelLoader {
   private static readonly loader = new GLTFLoader();
 
+  public static getSkinEntry(type: EntityType, id: string): SkinEntry | null {
+    return SkinRegistry.resolveSkin(type, id);
+  }
+
   /**
-   * Resolves the standardized public asset URL for a given entity type and ID.
-   * Example:
-   *   getModelUrl('player', 'knight')  -> '/assets/models/players/knight.glb'
-   *   getModelUrl('boss', 'titan')     -> '/assets/models/bosses/titan.glb'
+   * Resolves the standardized public asset URL for a given entity type and skin/class ID.
    */
   public static getModelUrl(type: EntityType, id: string): string {
+    const resolved = SkinRegistry.resolveSkin(type, id);
+    if (resolved) {
+      return resolved.modelUrl;
+    }
     const category = type === 'boss' ? 'bosses' : `${type}s`;
     return getAssetUrl(`assets/models/${category}/${id}.glb`);
   }

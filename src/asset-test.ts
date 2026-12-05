@@ -615,13 +615,11 @@ window.__ASSET_TEST__ = {
   },
   getWeaponDistanceToHand: () => rawStage.getWeaponDistanceToHand(),
   switchPlayerModel: async (modelId: string) => {
-    if (modelId === 'knight' || modelId === 'samurai') {
-      await rawStage.loadPlayer(modelId);
-      await duelStage.switchPlayerModel(modelId);
-      rawUI.populatePlayerButtons();
-      rawUI.updateActiveClipLabels();
-      rawUI.updateDiagnosticsInfo();
-    }
+    await rawStage.loadPlayer(modelId);
+    await duelStage.switchPlayerModel(modelId);
+    rawUI.populatePlayerButtons();
+    rawUI.updateActiveClipLabels();
+    rawUI.updateDiagnosticsInfo();
   },
   setPlaybackSpeed: (speed: number) => {
     handleUnifiedSpeed(speed);

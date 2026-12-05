@@ -27,16 +27,18 @@ import { MatchPrewarmer } from './lifecycle/MatchPrewarmer';
 import { GameDiagnostics } from './lifecycle/GameDiagnostics';
 import { LockOnSystem } from './systems/LockOnSystem';
 import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
+import { SkinRegistry } from '../config/skins/SkinRegistry';
 import { createDarkFantasyEnvMap, createMoonBackdrop } from '../utils/DarkEnvironment';
 
-export const AVAILABLE_PLAYER_MODELS = [
-  { id: 'knight', name: 'Knight' },
-  { id: 'samurai', name: 'Samurai' },
-];
+export const AVAILABLE_PLAYER_MODELS = SkinRegistry.getPlayerSkins().map((s) => ({
+  id: s.id,
+  name: s.name,
+}));
 
-export const AVAILABLE_BOSS_MODELS = [
-  { id: 'titan', name: 'Titan (Ashen Knight)' },
-];
+export const AVAILABLE_BOSS_MODELS = SkinRegistry.getBossSkins().map((s) => ({
+  id: s.id,
+  name: s.name,
+}));
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;

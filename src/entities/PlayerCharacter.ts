@@ -178,7 +178,7 @@ export class PlayerCharacter {
   public swordObject: THREE.Object3D | null = null;
   public readonly bladeBaseLocator = new THREE.Object3D();
   public readonly bladeTipLocator = new THREE.Object3D();
-  public currentModelId = 'knight';
+  public currentModelId = 'ashen_knight';
   public readonly hitboxDebugger = new HitboxVisualDebugger({
     size: new THREE.Vector3(0.28, 1.4, 0.28),
     offset: new THREE.Vector3(0, 0.7, 0),
@@ -193,11 +193,15 @@ export class PlayerCharacter {
     this.cloakController.setEnabled(enabled);
   }
 
+  public getCloakDiagnostics() {
+    return this.cloakController.getDiagnostics();
+  }
+
   public get modelId(): string {
     return this.currentModelId;
   }
 
-  constructor(initialModelId = 'knight') {
+  constructor(initialModelId = 'ashen_knight') {
     this.loadPromise = this.loadModel(initialModelId);
   }
 
@@ -260,8 +264,10 @@ export class PlayerCharacter {
       this.swordObject.add(this.bladeTipLocator);
     }
 
-    // 4. Load Player Model dynamically via ModelLoader
-    const gltf = await ModelLoader.loadModel('player', modelId);
+    // 4. Load Player Model dynamically via ModelLoader / SkinRegistry
+    const skinEntry = ModelLoader.getSkinEntry('player', modelId);
+    const resolvedId = skinEntry?.id ?? modelId;
+    const gltf = await ModelLoader.loadModel('player', resolvedId);
     this.modelScene = gltf.scene;
 
     // Scale to exactly 1.80m height and orient standard forward (-Z)
@@ -318,7 +324,11 @@ export class PlayerCharacter {
       'handL',
     ]);
     if (this.leftHandBone) {
-      this.flaskMesh = await loadHealingFlaskMesh(this.loader, this.leftHandBone);
+      this.flaskMesh = await loadHealingFlaskMesh(
+        this.loader,
+        this.leftHandBone,
+        skinEntry?.potionSocket,
+      );
       this.leftHandBone.add(this.flaskMesh);
       this.leftHandBone.updateMatrixWorld(true);
     }
@@ -332,7 +342,7 @@ export class PlayerCharacter {
 
     // 6. Parent weapon directly to socket bone (scaled to 1.4m broadsword proportion)
     if (this.handBone && this.swordObject) {
-      const socketCfg = loadSocketConfig('player', DEFAULT_PLAYER_WEAPON_SOCKET);
+      const socketCfg = skinEntry?.weaponSocket ?? loadSocketConfig('player', DEFAULT_PLAYER_WEAPON_SOCKET);
       applyWeaponSocketTransform(this.swordObject, socketCfg, this.handBone);
       this.handBone.add(this.swordObject);
       this.hitboxDebugger.attachToBone(this.handBone);
@@ -353,7 +363,7 @@ export class PlayerCharacter {
     this.animator.initAnimations(this.mixer, gltf.animations, this.kinematicController);
 
     this.group.add(this.modelScene);
-    this.currentModelId = modelId;
+    this.currentModelId = resolvedId;
     this.isLoaded = true;
 
     // Play default standardized idle across both layers
@@ -642,8 +652,8 @@ export class PlayerCharacter {
     // 7. Late-update Procedural Pitch Tilt, Cloak Hybrid Bias, World Matrix, Kinematic Hitboxes & Blade Trail
     // Executed AFTER mixer.update and movement/facing updates so world transforms match pose & position
     this.updateSpinePitchTilt(delta, lockedTargetPos);
-    this.cloakController.apply(delta, this.group.position, this.group.rotation.y);
     this.modelScene?.updateMatrixWorld(true);
+    this.cloakController.apply(delta, this.group.position, this.group.rotation.y);
 
     if (this.kinematicController) {
       this.kinematicController.update(delta, this.group.rotation.y);

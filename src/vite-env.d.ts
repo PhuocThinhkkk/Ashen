@@ -123,6 +123,8 @@ interface ThreeGameTestHooks {
     isPlaying: boolean;
     activeTrackId: string | null;
   };
+  getCloakDiagnostics?: () => { player: any; boss: any };
+  setCameraOrbit?: (yaw: number, pitch: number, dist?: number) => void;
 }
 
 interface Window {
@@ -138,5 +140,27 @@ declare module '*.glsl?raw' {
 declare module '*.glsl' {
   const content: string;
   export default content;
+}
+
+declare module 'virtual:skin-registry' {
+  import type { ClothOverrideConfig, SkinRole, SkinVisibility } from './config/skins/SkinTypes';
+  import type { WeaponSocketTransform } from './combat/WeaponSocketConfig';
+
+  export interface DiscoveredSkinRecord {
+    id: string;
+    name: string;
+    description: string;
+    role: SkinRole;
+    classId: string;
+    visibility: SkinVisibility;
+    entityId: string;
+    hasPreview: boolean;
+    weaponSocket: WeaponSocketTransform;
+    potionSocket?: WeaponSocketTransform;
+    colliderScale: number;
+    clothOverrides?: Record<string, ClothOverrideConfig>;
+  }
+
+  export const discoveredSkins: DiscoveredSkinRecord[];
 }
 

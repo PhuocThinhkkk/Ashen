@@ -11,6 +11,13 @@ export function renderModelsTab(ctx: TabRenderContext): void {
     .map((m) => `<option value="${m.id}" ${m.id === ctx.config.currentBossModel ? 'selected' : ''}>${m.name}</option>`)
     .join('');
 
+  const activePlayerName =
+    ctx.config.playerModels.find((m) => m.id === ctx.config.currentPlayerModel)?.name ??
+    ctx.config.currentPlayerModel;
+  const activeBossName =
+    ctx.config.bossModels.find((m) => m.id === ctx.config.currentBossModel)?.name ??
+    ctx.config.currentBossModel;
+
   el.innerHTML = `
     <div id="model-select-panel" class="settings-section">
       <div class="model-select-header">
@@ -21,12 +28,12 @@ export function renderModelsTab(ctx: TabRenderContext): void {
 
       <div id="model-select-body" class="model-select-body">
         <h3 class="section-title">3D CHARACTER ARMATURES</h3>
-        <p class="section-desc">Hot-swap rigged humanoid player and boss armatures at runtime.</p>
+        <p class="section-desc">Hot-swap rigged humanoid player and boss skins at runtime.</p>
 
         <div class="control-row">
           <div class="control-info">
-            <span class="control-label">Player Armature</span>
-            <span class="control-sub">Rebinds hand sockets, weapon offsets, and combat animation clips.</span>
+            <span class="control-label">Player Skin (Knight)</span>
+            <span class="control-sub">Rebinds hand sockets, weapon offsets, collider scale, and combat animation clips.</span>
           </div>
           <select id="player-model-select" class="settings-select model-dropdown">
             ${pOptions}
@@ -35,7 +42,7 @@ export function renderModelsTab(ctx: TabRenderContext): void {
 
         <div class="control-row">
           <div class="control-info">
-            <span class="control-label">Boss Armature</span>
+            <span class="control-label">Boss Skin (Titan)</span>
             <span class="control-sub">Rebinds greatsword sockets and colossal boss animations.</span>
           </div>
           <select id="boss-model-select" class="settings-select model-dropdown">
@@ -44,7 +51,7 @@ export function renderModelsTab(ctx: TabRenderContext): void {
         </div>
 
         <div id="model-select-status" class="model-status-card">
-          Active: <b>${ctx.config.currentPlayerModel === 'knight' ? 'Knight' : 'Samurai'}</b> vs <b>Titan</b>
+          Active: <b>${activePlayerName}</b> vs <b>${activeBossName}</b>
         </div>
       </div>
     </div>
