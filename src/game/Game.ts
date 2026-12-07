@@ -562,36 +562,37 @@ export class Game {
 
   private buildScene(): void {
     // 1. Atmosphere & Fog (Dark Gothic Night — horizon matched to NightSkyDome)
+    const moonDirPos = new THREE.Vector3(-28, 42, -145);
     this.scene.background = new THREE.Color(0x101622);
     this.scene.fog = new THREE.FogExp2(0x101622, 0.020);
-    this.scene.add(createNightSkyDome());
+    this.scene.add(createNightSkyDome(moonDirPos));
 
-    // 2. Three-Point Dark-Fantasy Lighting (Cool Moonlight Key + Warm Ember Rim + Restrained Fill)
-    const hemiLight = new THREE.HemisphereLight(0x4b6388, 0x1a1512, 0.34);
+    // 2. Three-Point Dark-Fantasy Lighting (Moon-aligned Key + Horizontal Ember Rim + Deep Shadows)
+    const hemiLight = new THREE.HemisphereLight(0x4b6388, 0x1a1512, 0.18);
     this.scene.add(hemiLight);
 
-    this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.7);
-    this.moonLight.position.set(-14, 24, 16);
+    this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.75);
+    this.moonLight.position.set(-24, 36, -124);
     this.moonLight.castShadow = true;
     this.moonLight.shadow.mapSize.set(2048, 2048);
     this.moonLight.shadow.bias = -0.0002;
     this.moonLight.shadow.normalBias = 0.022;
-    this.moonLight.shadow.camera.near = 2;
-    this.moonLight.shadow.camera.far = 52;
-    this.moonLight.shadow.camera.left = -15;
-    this.moonLight.shadow.camera.right = 15;
-    this.moonLight.shadow.camera.top = 15;
-    this.moonLight.shadow.camera.bottom = -15;
+    this.moonLight.shadow.camera.near = 50;
+    this.moonLight.shadow.camera.far = 200;
+    this.moonLight.shadow.camera.left = -46;
+    this.moonLight.shadow.camera.right = 46;
+    this.moonLight.shadow.camera.top = 46;
+    this.moonLight.shadow.camera.bottom = -46;
     this.scene.add(this.moonLight);
 
     // Distant Moon disc + atmospheric halo positioned in upper sky behind Malakhor
-    this.moonBackdrop = createMoonBackdrop(new THREE.Vector3(-28, 42, -145));
+    this.moonBackdrop = createMoonBackdrop(moonDirPos);
     this.moonBackdrop.visible = this.settingsManager.data.graphics.moonSky;
     this.scene.add(this.moonBackdrop);
 
-    // Warm amber/ember rim light from opposite angle for DS3 silhouette separation
-    const rimLight = new THREE.DirectionalLight(0xd4844a, 1.35);
-    rimLight.position.set(15, 9, -15);
+    // Warm amber/ember rim light aimed nearly horizontally from side/front-right
+    const rimLight = new THREE.DirectionalLight(0xd4844a, 0.95);
+    rimLight.position.set(28, 3.5, 18);
     this.scene.add(rimLight);
 
     // 3. Add Sanctuary Arena, Player & Boss

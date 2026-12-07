@@ -81,6 +81,7 @@ export class Arena {
       color: 0x625a4e,
       roughness: 1.0,
       metalness: 0.04,
+      envMapIntensity: 0.22,
       map: this.floorTexture,
       normalMap: this.floorNormal,
       normalScale: new THREE.Vector2(0.75, 0.75),
@@ -93,19 +94,21 @@ export class Arena {
     this.floorMesh = floor;
     this.group.add(floor);
 
-    // Subtle arena boundary ring (grounded stone/ash border marking the combat zone)
-    const boundaryGeo = new THREE.RingGeometry(this.radius - 0.14, this.radius + 0.14, 64);
+    // Subtle dark weathered stone/ash border marking the combat zone
+    const boundaryGeo = new THREE.RingGeometry(this.radius - 0.45, this.radius + 0.45, 72);
     boundaryGeo.rotateX(-Math.PI / 2);
     const boundaryMat = new THREE.MeshStandardMaterial({
-      color: 0x4f463a,
-      roughness: 0.92,
-      metalness: 0.05,
+      color: 0x26211c,
+      roughness: 0.96,
+      metalness: 0.02,
+      envMapIntensity: 0.18,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.55,
       depthWrite: false,
     });
     const boundary = new THREE.Mesh(boundaryGeo, boundaryMat);
     boundary.position.y = 0.01;
+    boundary.receiveShadow = true;
     this.group.add(boundary);
 
     // Invisible perimeter cylinder wall for raycast obstacle/boundary collision detection
@@ -168,13 +171,14 @@ export class Arena {
       roughness: 1.0,
       roughnessMap: this.pillarRoughness,
       metalness: 0.06,
+      envMapIntensity: 0.35,
       fog: true,
     });
 
     const count = 24;
     const instanced = new THREE.InstancedMesh(merged, pillarMat, count);
     instanced.name = 'arena_perimeter_pillars';
-    instanced.castShadow = false;
+    instanced.castShadow = true;
     instanced.receiveShadow = false;
 
     const dummy = new THREE.Object3D();
@@ -184,13 +188,14 @@ export class Arena {
       const hash2 = Math.abs(Math.sin(i * 78.233 + 1.7) * 43758.5453) % 1;
       const hash3 = Math.abs(Math.sin(i * 39.425 + 4.1) * 43758.5453) % 1;
 
-      const angle = (i / count) * Math.PI * 2 + (hash1 - 0.5) * 0.16;
+      const angle = (i / count) * Math.PI * 2 + (hash1 - 0.5) * 0.18;
       const dist = 28.0 + hash2 * 14.0;
-      const widthScale = 0.85 + hash3 * 0.5;
-      const heightScale = 0.72 + hash1 * 0.78;
+      const widthScale = 0.8 + hash3 * 0.6;
+      // Dramatic height range: ~2.5m broken stumps to ~13m towering monoliths
+      const heightScale = 0.31 + Math.pow(hash1, 1.35) * 1.29;
 
       dummy.position.set(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
-      dummy.rotation.set(0, hash2 * Math.PI * 2, (hash3 - 0.5) * 0.04);
+      dummy.rotation.set((hash1 - 0.5) * 0.12, hash2 * Math.PI * 2, (hash3 - 0.5) * 0.12);
       dummy.scale.set(widthScale, heightScale, widthScale);
       dummy.updateMatrix();
       instanced.setMatrixAt(i, dummy.matrix);

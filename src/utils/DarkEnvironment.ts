@@ -140,15 +140,16 @@ export function createMoonBackdrop(moonLightPos: THREE.Vector3): THREE.Group {
 
 /**
  * Builds a lightweight procedural night-sky gradient dome (`fog: false`, `depthWrite: false`)
- * that blends smoothly from the misty slate-blue horizon into deep obsidian zenith.
+ * with procedural multi-scale stars, FBM moonlit clouds, and wide atmospheric moon glow.
  */
-export function createNightSkyDome(): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(220, 24, 16);
+export function createNightSkyDome(moonPos: THREE.Vector3 = new THREE.Vector3(-28, 42, -145)): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(220, 32, 20);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uHorizonColor: { value: new THREE.Color(0x101622) },
       uMidSkyColor: { value: new THREE.Color(0x0a101d) },
       uZenithColor: { value: new THREE.Color(0x04060b) },
+      uMoonDir: { value: moonPos.clone().normalize() },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldDir;
@@ -162,11 +163,88 @@ export function createNightSkyDome(): THREE.Mesh {
       uniform vec3 uHorizonColor;
       uniform vec3 uMidSkyColor;
       uniform vec3 uZenithColor;
+      uniform vec3 uMoonDir;
       varying vec3 vWorldDir;
+
+      float hash31(vec3 p) {
+        p = fract(p * vec3(443.8975, 397.2973, 491.1871));
+        p += dot(p, p.yxz + 19.19);
+        return fract((p.x + p.y) * p.z);
+      }
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+        for (int i = 0; i < 4; i++) {
+          v += a * noise2(p);
+          p = rot * p * 2.04;
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      float starLayer(vec3 dir, float scale, float threshold) {
+        vec3 p = dir * scale;
+        vec3 id = floor(p);
+        vec3 f = fract(p) - 0.5;
+        float r = hash31(id);
+        if (r < threshold) return 0.0;
+        vec3 offset = (vec3(hash31(id + 1.3), hash31(id + 7.1), hash31(id + 13.7)) - 0.5) * 0.55;
+        float d = length(f - offset);
+        float size = mix(0.06, 0.14, fract(r * 37.0));
+        return smoothstep(size, 0.0, d) * fract(r * 91.7);
+      }
+
       void main() {
-        float h = clamp(vWorldDir.y, 0.0, 1.0);
+        vec3 dir = normalize(vWorldDir);
+        float h = clamp(dir.y, 0.0, 1.0);
         vec3 col = mix(uHorizonColor, uMidSkyColor, smoothstep(0.0, 0.28, h));
         col = mix(col, uZenithColor, smoothstep(0.20, 0.78, h));
+
+        float skyMask = smoothstep(0.04, 0.22, dir.y);
+        float moonDot = max(dot(dir, uMoonDir), 0.0);
+
+        // Wide atmospheric moon scattering in the sky dome
+        float wideGlow = pow(moonDot, 5.0) * 0.14 + pow(moonDot, 24.0) * 0.22;
+        col += vec3(0.32, 0.48, 0.78) * wideGlow * smoothstep(-0.05, 0.12, dir.y);
+
+        // Multi-scale stars with subtle cool/warm tinting
+        float s1 = starLayer(dir, 145.0, 0.965);
+        float s2 = starLayer(dir, 240.0, 0.978) * 0.7;
+        float tint = hash31(floor(dir * 145.0) + 3.1);
+        vec3 starCol = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.92, 0.80), tint);
+        col += starCol * (s1 + s2) * 0.75 * skyMask * (1.0 - pow(moonDot, 16.0) * 0.65);
+
+        // Procedural wispy night clouds backlit by moonlight
+        if (dir.y > 0.02) {
+          vec2 cloudUv = dir.xz / (dir.y + 0.22) * 1.15;
+          float n1 = fbm(cloudUv + vec2(1.4, -0.8));
+          float n2 = fbm(cloudUv * 2.1 + vec2(-2.3, 1.7));
+          float cloudDensity = smoothstep(0.46, 0.82, n1 * 0.72 + n2 * 0.28) * skyMask;
+          float silverRim = smoothstep(0.42, 0.62, n1) * (0.28 + 0.72 * pow(moonDot, 4.0));
+          vec3 cloudBody = vec3(0.025, 0.036, 0.062);
+          vec3 cloudLit = vec3(0.26, 0.38, 0.62) * silverRim;
+          col = mix(col, cloudBody + cloudLit, cloudDensity * 0.68);
+        }
+
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -258,8 +336,8 @@ export function applyDarkFantasyMaterialFixes(root: THREE.Object3D): void {
         const maskedEmissive = createRedAccentEmissiveMap(mat.map);
         if (maskedEmissive) {
           mat.emissiveMap = maskedEmissive;
-          mat.emissive.setHex(0x8b1515);
-          mat.emissiveIntensity = 0.75;
+          mat.emissive.setHex(0xd92626);
+          mat.emissiveIntensity = 1.65;
           mat.needsUpdate = true;
         }
       } else if (mat.emissiveMap && mat.emissive.getHex() === 0) {

@@ -163,8 +163,8 @@ window.__renderSkinPortrait = async (glbUrl, role) => {
           eTex.wrapT = mat.map.wrapT;
           eTex.needsUpdate = true;
           mat.emissiveMap = eTex;
-          mat.emissive.setHex(0x8b1515);
-          mat.emissiveIntensity = 0.75;
+          mat.emissive.setHex(0xd92626);
+          mat.emissiveIntensity = 1.65;
           mat.needsUpdate = true;
         } else if (mat.emissiveMap && mat.emissive.getHex() === 0) {
           mat.emissive.setHex(0xffffff);
