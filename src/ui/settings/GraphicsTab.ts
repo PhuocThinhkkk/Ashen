@@ -77,6 +77,17 @@ export function renderGraphicsTab(ctx: TabRenderContext): void {
           <span class="toggle-slider"></span>
         </label>
       </div>
+
+      <div class="control-row">
+        <div class="control-info">
+          <span class="control-label">Bloom</span>
+          <span class="control-sub">Half-res selective glow on crimson horns, slash arcs &amp; sparks</span>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="bloom-toggle" ${g.bloom ? 'checked' : ''} />
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
     </div>
   `;
 
@@ -117,5 +128,10 @@ export function renderGraphicsTab(ctx: TabRenderContext): void {
   const cloakAnimToggle = el.querySelector<HTMLInputElement>('#cloak-anim-toggle');
   cloakAnimToggle?.addEventListener('change', () => {
     ctx.settingsManager.updateGraphics({ cloakAnimation: cloakAnimToggle.checked });
+  });
+
+  const bloomToggle = el.querySelector<HTMLInputElement>('#bloom-toggle');
+  bloomToggle?.addEventListener('change', () => {
+    ctx.settingsManager.updateGraphics({ bloom: bloomToggle.checked });
   });
 }

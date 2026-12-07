@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { type CombatInputs } from '../core/types';
 import { InputController } from '../core/InputController';
 import { Loop } from '../core/Loop';
-import { createRenderer, resizeRenderer } from '../core/Renderer';
+import { createBloomPipeline, createRenderer, resizeBloomPipeline, resizeRenderer, type BloomPipeline } from '../core/Renderer';
 import { BossCharacter } from '../entities/BossCharacter';
 import type { PlayerCombatSnapshot } from '../entities/boss/BossAI';
 import { PlayerCharacter } from '../entities/PlayerCharacter';
@@ -129,6 +129,8 @@ export class Game {
   private currentMusicTrackId = '';
   private readonly collisionContext: CollisionResolverContext;
   private cachedDarkEnvMap: THREE.Texture | null = null;
+  private bloomPipeline: BloomPipeline | null = null;
+  private bloomEnabled = true;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
@@ -379,6 +381,12 @@ export class Game {
     this.renderer.toneMappingExposure = s.graphics.exposure;
     this.applyShadowQuality(s.graphics.shadowQuality);
     resizeRenderer(this.renderer, this.camera, s.graphics.maxDpr);
+    this.bloomEnabled = s.graphics.bloom;
+    if (this.bloomEnabled && !this.bloomPipeline) {
+      this.bloomPipeline = createBloomPipeline(this.renderer, this.scene, this.camera);
+    } else if (this.bloomPipeline) {
+      resizeBloomPipeline(this.bloomPipeline, this.renderer);
+    }
 
     if (s.graphics.environmentLighting) {
       if (!this.cachedDarkEnvMap) {
@@ -555,6 +563,7 @@ export class Game {
     this.player.dispose();
     this.boss.dispose();
     this.hitboxDebugOverlay.dispose();
+    this.bloomPipeline?.composer.dispose();
     this.renderer.dispose();
     window.__THREE_GAME_DIAGNOSTICS__ = undefined;
     window.__THREE_GAME_TEST_HOOKS__ = undefined;
@@ -562,7 +571,7 @@ export class Game {
 
   private buildScene(): void {
     // 1. Atmosphere & Fog (Dark Gothic Night — horizon matched to NightSkyDome)
-    const moonDirPos = new THREE.Vector3(-28, 42, -145);
+    const moonDirPos = new THREE.Vector3(-28, 12, -145);
     this.scene.background = new THREE.Color(0x101622);
     this.scene.fog = new THREE.FogExp2(0x101622, 0.020);
     this.scene.add(createNightSkyDome(moonDirPos));
@@ -572,7 +581,7 @@ export class Game {
     this.scene.add(hemiLight);
 
     this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.75);
-    this.moonLight.position.set(-24, 36, -124);
+    this.moonLight.position.set(-24, 18, -124);
     this.moonLight.castShadow = true;
     this.moonLight.shadow.mapSize.set(2048, 2048);
     this.moonLight.shadow.bias = -0.0002;
@@ -617,6 +626,7 @@ export class Game {
         if (resizeRenderer(this.renderer, this.camera, this.settingsManager.data.graphics.maxDpr)) {
           this.cachedHalfWidth = Math.max(1, (this.canvas.clientWidth || 1280) / 2);
           this.cachedHalfHeight = Math.max(1, (this.canvas.clientHeight || 720) / 2);
+          if (this.bloomPipeline) resizeBloomPipeline(this.bloomPipeline, this.renderer);
         }
       }
       this.profiler.markUpdateEnd();
@@ -630,6 +640,7 @@ export class Game {
       if (resizeRenderer(this.renderer, this.camera, this.settingsManager.data.graphics.maxDpr)) {
         this.cachedHalfWidth = Math.max(1, (this.canvas.clientWidth || 1280) / 2);
         this.cachedHalfHeight = Math.max(1, (this.canvas.clientHeight || 720) / 2);
+        if (this.bloomPipeline) resizeBloomPipeline(this.bloomPipeline, this.renderer);
       }
     }
 
@@ -847,7 +858,11 @@ export class Game {
   }
 
   private render(): void {
-    this.renderer.render(this.scene, this.camera);
+    if (this.bloomEnabled && this.bloomPipeline) {
+      this.bloomPipeline.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     this.hud.recordRenderFrame();
     this.profiler.endFrame(this.renderer, this.vfx.getActiveCounts());
   }

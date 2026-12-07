@@ -11,6 +11,7 @@ export interface GraphicsSettings {
   environmentLighting: boolean;
   moonSky: boolean;
   cloakAnimation: boolean;
+  bloom: boolean;
 }
 
 export interface VFXSettings {
@@ -73,6 +74,7 @@ export const DEFAULT_SETTINGS: GameSettingsData = {
     environmentLighting: true,
     moonSky: !mobile,
     cloakAnimation: true,
+    bloom: !mobile,
   },
   vfx: {
     slashArcs: true,
