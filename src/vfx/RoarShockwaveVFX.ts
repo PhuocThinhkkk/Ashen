@@ -186,10 +186,12 @@ export class RoarShockwaveVFX {
 
   public reset(): void {
     for (let i = 0; i < this.ringPool.length; i++) {
-      this.ringPool[i].restart();
+      this.ringPool[i].stop();
+      this.ringPool[i].particles.length = 0;
     }
     for (let i = 0; i < this.windPool.length; i++) {
-      this.windPool[i].restart();
+      this.windPool[i].stop();
+      this.windPool[i].particles.length = 0;
     }
     this.ringIndex = 0;
     this.windIndex = 0;

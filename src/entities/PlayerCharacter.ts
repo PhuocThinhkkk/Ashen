@@ -25,6 +25,7 @@ import { PlayerCombat } from './player/PlayerCombat';
 import { PlayerLocomotion } from './player/PlayerLocomotion';
 import { PlayerDualLayerAnimator } from './player/PlayerDualLayerAnimator';
 import { CloakTrackController } from '../utils/CloakTrackController';
+import { applyDarkFantasyMaterialFixes } from '../utils/DarkEnvironment';
 import { disposeObject3D } from '../utils/dispose';
 
 const _playerHitboxScratch = new THREE.Vector3();
@@ -298,6 +299,8 @@ export class PlayerCharacter {
         }
       }
     });
+
+    applyDarkFantasyMaterialFixes(this.modelScene);
 
     // 5. Locate PalmR / RightHand socket bone dynamically
     this.handBone = ModelLoader.findSocketBone(this.modelScene, [

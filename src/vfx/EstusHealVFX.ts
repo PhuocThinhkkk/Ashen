@@ -337,10 +337,14 @@ export class EstusHealVFX {
 
   public reset(): void {
     for (const s of this.pool) {
-      s.wispPs.restart();
-      s.emberPs.restart();
-      s.flarePs.restart();
-      s.runePs.restart();
+      s.wispPs.stop();
+      s.wispPs.particles.length = 0;
+      s.emberPs.stop();
+      s.emberPs.particles.length = 0;
+      s.flarePs.stop();
+      s.flarePs.particles.length = 0;
+      s.runePs.stop();
+      s.runePs.particles.length = 0;
     }
     this.currentIndex = 0;
     this.lightTimer = 0;

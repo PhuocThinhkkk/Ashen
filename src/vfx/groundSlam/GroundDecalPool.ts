@@ -75,6 +75,16 @@ export class GroundDecalPool {
     }
   }
 
+  public reset(): void {
+    for (const decal of this.decalPool) {
+      decal.active = false;
+      decal.timer = 0;
+      decal.material.opacity = 0;
+      decal.mesh.visible = false;
+    }
+    this.decalIndex = 0;
+  }
+
   public getActiveCount(): number {
     let count = 0;
     for (let i = 0; i < this.decalPool.length; i++) {

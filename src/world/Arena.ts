@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SettingsManager } from '../systems/SettingsManager';
 
 export interface ArenaConfig {
@@ -42,10 +43,14 @@ export class Arena {
   private dustMaterial!: THREE.ShaderMaterial;
   private floorTexture?: THREE.CanvasTexture;
   private floorNormal?: THREE.CanvasTexture;
+  private floorRoughness?: THREE.CanvasTexture;
+  private pillarTexture?: THREE.CanvasTexture;
+  private pillarRoughness?: THREE.CanvasTexture;
 
   constructor(config: ArenaConfig = { radius: 21.0 }) {
     this.radius = config.radius;
     this.buildFlatPlain();
+    this.buildPerimeterRuins();
     this.particleSystem = this.buildAmbientDust();
     this.group.add(this.particleSystem);
   }
@@ -54,26 +59,32 @@ export class Arena {
     // 1. Procedural Earthy Ground Texture
     this.floorTexture = this.createPlainTexture();
     this.floorNormal = this.createPlainNormal();
+    this.floorRoughness = this.createPlainRoughness();
 
     this.floorTexture.wrapS = THREE.RepeatWrapping;
     this.floorTexture.wrapT = THREE.RepeatWrapping;
-    this.floorTexture.repeat.set(24, 24);
+    this.floorTexture.repeat.set(52, 52);
 
     this.floorNormal.wrapS = THREE.RepeatWrapping;
     this.floorNormal.wrapT = THREE.RepeatWrapping;
-    this.floorNormal.repeat.set(24, 24);
+    this.floorNormal.repeat.set(52, 52);
 
-    // Wide flat plain ground at y = 0
-    const floorGeo = new THREE.PlaneGeometry(120, 120, 2, 2);
+    this.floorRoughness.wrapS = THREE.RepeatWrapping;
+    this.floorRoughness.wrapT = THREE.RepeatWrapping;
+    this.floorRoughness.repeat.set(26, 26);
+
+    // Wide flat plain ground at y = 0 extending beyond fog horizon (260x260)
+    const floorGeo = new THREE.PlaneGeometry(260, 260, 2, 2);
     floorGeo.rotateX(-Math.PI / 2);
 
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x463f35,
-      roughness: 0.92,
+      color: 0x625a4e,
+      roughness: 1.0,
       metalness: 0.04,
       map: this.floorTexture,
       normalMap: this.floorNormal,
-      normalScale: new THREE.Vector2(0.5, 0.5),
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: this.floorRoughness,
     });
 
     const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -82,14 +93,15 @@ export class Arena {
     this.floorMesh = floor;
     this.group.add(floor);
 
-    // Subtle arena boundary ring (flat on floor, visually marking the combat zone)
-    const boundaryGeo = new THREE.RingGeometry(this.radius - 0.15, this.radius + 0.15, 64);
+    // Subtle arena boundary ring (grounded stone/ash border marking the combat zone)
+    const boundaryGeo = new THREE.RingGeometry(this.radius - 0.14, this.radius + 0.14, 64);
     boundaryGeo.rotateX(-Math.PI / 2);
-    const boundaryMat = new THREE.MeshBasicMaterial({
-      color: 0x6e604d,
+    const boundaryMat = new THREE.MeshStandardMaterial({
+      color: 0x4f463a,
+      roughness: 0.92,
+      metalness: 0.05,
       transparent: true,
-      opacity: 0.35,
-      side: THREE.DoubleSide,
+      opacity: 0.45,
       depthWrite: false,
     });
     const boundary = new THREE.Mesh(boundaryGeo, boundaryMat);
@@ -106,6 +118,143 @@ export class Arena {
     this.wallMesh.name = 'arena_wall';
     this.wallMesh.position.y = 6;
     this.group.add(this.wallMesh);
+  }
+
+  private buildPerimeterRuins(): void {
+    // 1. Stepped base plinth + tapered weathered shaft + angled jagged broken top cap
+    const lowerPlinth = new THREE.BoxGeometry(2.3, 0.55, 2.3, 2, 1, 2);
+    lowerPlinth.translate(0, 0.275, 0);
+
+    const upperPlinth = new THREE.BoxGeometry(1.75, 0.5, 1.75, 2, 1, 2);
+    upperPlinth.translate(0, 0.8, 0);
+
+    const shaft = new THREE.CylinderGeometry(0.62, 0.78, 6.2, 8, 6, false);
+    shaft.translate(0, 4.15, 0);
+
+    // Jagged broken top cap (tilted/sheared)
+    const topCap = new THREE.CylinderGeometry(0.32, 0.64, 1.15, 7, 3, false);
+    topCap.rotateZ(0.28);
+    topCap.rotateX(-0.18);
+    topCap.translate(0.06, 7.55, 0);
+
+    const merged = mergeGeometries([lowerPlinth, upperPlinth, shaft, topCap], false);
+    lowerPlinth.dispose();
+    upperPlinth.dispose();
+    shaft.dispose();
+    topCap.dispose();
+    if (!merged) return;
+
+    // Deterministic stone weathering displacement (keep y <= 0.05 flat on ground)
+    const pos = merged.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      if (vy > 0.05) {
+        const n = Math.sin(vx * 3.7 + vy * 2.3) * Math.cos(vz * 4.1 - vy * 1.9);
+        const chip = Math.sin(vy * 5.2 + vx * 6.1) * 0.045;
+        pos.setXYZ(i, vx + n * 0.065, vy + (vy > 6.8 ? chip * 2.2 : 0), vz + chip);
+      }
+    }
+    pos.needsUpdate = true;
+    merged.computeVertexNormals();
+
+    this.pillarTexture = this.createPillarStoneTexture();
+    this.pillarRoughness = this.createPillarRoughnessTexture();
+
+    const pillarMat = new THREE.MeshStandardMaterial({
+      color: 0x5c574f,
+      map: this.pillarTexture,
+      roughness: 1.0,
+      roughnessMap: this.pillarRoughness,
+      metalness: 0.06,
+      fog: true,
+    });
+
+    const count = 24;
+    const instanced = new THREE.InstancedMesh(merged, pillarMat, count);
+    instanced.name = 'arena_perimeter_pillars';
+    instanced.castShadow = false;
+    instanced.receiveShadow = false;
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < count; i++) {
+      // Deterministic pseudo-random distribution around 360° perimeter (28m–42m)
+      const hash1 = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
+      const hash2 = Math.abs(Math.sin(i * 78.233 + 1.7) * 43758.5453) % 1;
+      const hash3 = Math.abs(Math.sin(i * 39.425 + 4.1) * 43758.5453) % 1;
+
+      const angle = (i / count) * Math.PI * 2 + (hash1 - 0.5) * 0.16;
+      const dist = 28.0 + hash2 * 14.0;
+      const widthScale = 0.85 + hash3 * 0.5;
+      const heightScale = 0.72 + hash1 * 0.78;
+
+      dummy.position.set(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
+      dummy.rotation.set(0, hash2 * Math.PI * 2, (hash3 - 0.5) * 0.04);
+      dummy.scale.set(widthScale, heightScale, widthScale);
+      dummy.updateMatrix();
+      instanced.setMatrixAt(i, dummy.matrix);
+    }
+    instanced.instanceMatrix.needsUpdate = true;
+    this.group.add(instanced);
+  }
+
+  private createPillarStoneTexture(): THREE.CanvasTexture {
+    if (typeof document === 'undefined') {
+      const data = new Uint8Array([80, 76, 70, 255]);
+      return new THREE.DataTexture(data, 1, 1) as unknown as THREE.CanvasTexture;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#47433d';
+    ctx.fillRect(0, 0, 256, 256);
+
+    for (let i = 0; i < 60; i++) {
+      const y = (i / 60) * 256;
+      const v = 55 + Math.floor(Math.random() * 35);
+      ctx.fillStyle = `rgba(${v},${v - 3},${v - 7},0.35)`;
+      ctx.fillRect(0, y, 256, 2 + Math.random() * 4);
+    }
+    for (let i = 0; i < 900; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 256;
+      const v = 30 + Math.floor(Math.random() * 65);
+      ctx.fillStyle = `rgba(${v},${v - 2},${v - 5},0.45)`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  }
+
+  private createPillarRoughnessTexture(): THREE.CanvasTexture {
+    if (typeof document === 'undefined') {
+      const data = new Uint8Array([220, 220, 220, 255]);
+      return new THREE.DataTexture(data, 1, 1) as unknown as THREE.CanvasTexture;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'rgb(218,218,218)';
+    ctx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 500; i++) {
+      const x = Math.random() * 128;
+      const y = Math.random() * 128;
+      const v = 165 + Math.floor(Math.random() * 85);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(x, y, 3, 3);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    return tex;
   }
 
   public getCollisionObstacles(): THREE.Object3D[] {
@@ -212,6 +361,51 @@ export class Arena {
     }
 
     const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createPlainRoughness(): THREE.CanvasTexture {
+    if (typeof document === 'undefined') {
+      const data = new Uint8Array([225, 225, 225, 255]);
+      return new THREE.DataTexture(data, 1, 1) as unknown as THREE.CanvasTexture;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+
+    // Base dry stone/ash roughness (~0.88)
+    ctx.fillStyle = 'rgb(225,225,225)';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Macro-scale damp/burnished stone patches (lower roughness ~0.62-0.78) to catch moonlight grazing speculars
+    for (let i = 0; i < 45; i++) {
+      const px = Math.random() * 256;
+      const py = Math.random() * 256;
+      const r = 18 + Math.random() * 36;
+      const val = Math.floor(158 + Math.random() * 48);
+      const grad = ctx.createRadialGradient(px, py, 0, px, py, r);
+      grad.addColorStop(0, `rgba(${val},${val},${val},0.65)`);
+      grad.addColorStop(1, 'rgba(225,225,225,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Fine grit roughness breakup
+    for (let i = 0; i < 900; i++) {
+      const px = Math.random() * 256;
+      const py = Math.random() * 256;
+      const v = Math.floor(190 + Math.random() * 60);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(px, py, 2, 2);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.NoColorSpace;
     return tex;
   }
 
@@ -244,6 +438,9 @@ export class Arena {
   public dispose(): void {
     if (this.floorTexture) this.floorTexture.dispose();
     if (this.floorNormal) this.floorNormal.dispose();
+    if (this.floorRoughness) this.floorRoughness.dispose();
+    if (this.pillarTexture) this.pillarTexture.dispose();
+    if (this.pillarRoughness) this.pillarRoughness.dispose();
     this.particleSystem.geometry.dispose();
     this.dustMaterial.dispose();
 

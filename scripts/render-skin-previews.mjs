@@ -37,38 +37,75 @@ function createStudioHtml() {
 }
 </script>
 </head>
-<body style="margin:0;background:#07090e;overflow:hidden;">
+<body style="margin:0;background:transparent;overflow:hidden;">
 <canvas id="c" width="512" height="512" style="width:512px;height:512px;display:block;"></canvas>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setSize(512, 512, false);
 renderer.setPixelRatio(1);
+renderer.setClearColor(0x000000, 0);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.28;
+renderer.toneMappingExposure = 1.12;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x090b10);
+scene.background = null;
+
+// Build HDR studio PMREM environment so dark/metallic armor gleams instead of crushing to black
+{
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x05070c);
+  const skyGeo = new THREE.SphereGeometry(14, 16, 12);
+  const skyMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color().setRGB(0.16, 0.24, 0.40),
+    side: THREE.BackSide,
+    toneMapped: false,
+  });
+  envScene.add(new THREE.Mesh(skyGeo, skyMat));
+
+  const addCard = (r, g, b, w, h, x, y, z) => {
+    const geo = new THREE.PlaneGeometry(w, h);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(r, g, b),
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    envScene.add(m);
+  };
+  addCard(6.0, 5.2, 3.8, 7, 7, 5, 7, 6);
+  addCard(2.2, 3.2, 5.2, 8, 5, -6, 5, -6);
+  addCard(2.4, 1.4, 0.8, 8, 4, 4, -3, 5);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const rt = pmrem.fromScene(envScene, 0.04);
+  scene.environment = rt.texture;
+  scene.environmentIntensity = 1.35;
+  pmrem.dispose();
+}
 
 const camera = new THREE.PerspectiveCamera(34, 1, 0.05, 50);
 
 // Dark obsidian vignette mood lighting with tarnished gold key & cold silver rim
-const hemi = new THREE.HemisphereLight(0x88a4cc, 0x1c1815, 1.05);
+const hemi = new THREE.HemisphereLight(0x88a4cc, 0x1c1815, 0.45);
 scene.add(hemi);
 
-const keyLight = new THREE.DirectionalLight(0xf6d89e, 2.7);
+const keyLight = new THREE.DirectionalLight(0xf6d89e, 2.2);
 keyLight.position.set(1.6, 2.5, 2.4);
 scene.add(keyLight);
 
-const rimLight = new THREE.DirectionalLight(0x7ca6e8, 2.2);
+const rimLight = new THREE.DirectionalLight(0x7ca6e8, 2.0);
 rimLight.position.set(-2.2, 2.0, -2.0);
 scene.add(rimLight);
 
-const fillLight = new THREE.PointLight(0xc8a96e, 1.4, 8);
+const fillLight = new THREE.PointLight(0xc8a96e, 0.45, 8);
 fillLight.position.set(-0.6, 1.4, 1.8);
 scene.add(fillLight);
 
@@ -78,11 +115,63 @@ window.__renderSkinPortrait = async (glbUrl, role) => {
   const gltf = await loader.loadAsync(glbUrl);
   const root = gltf.scene;
 
-  // Purge hidden debug artifacts if any
+  // Purge hidden debug artifacts & normalize PBR materials
   root.traverse((obj) => {
     const low = obj.name.toLowerCase();
     if (low.includes('icosphere') || low.includes('cylinder') || low.includes('hand_shape') || low.includes('plane')) {
       obj.visible = false;
+    }
+    if (obj.isMesh && obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (!mat.isMeshStandardMaterial) continue;
+        const mName = (mat.name || '').toLowerCase();
+        if (mName.includes('cloak') && mat.transparent) {
+          mat.alphaTest = 0.35;
+          mat.transparent = false;
+          mat.depthWrite = true;
+          mat.side = THREE.DoubleSide;
+          mat.needsUpdate = true;
+        }
+        if (mName.includes('top_armor') && mat.map && mat.map.image) {
+          const img = mat.map.image;
+          const w = Math.min(512, img.width || 512);
+          const h = Math.min(512, img.height || 512);
+          const cv = document.createElement('canvas');
+          cv.width = w;
+          cv.height = h;
+          const c2d = cv.getContext('2d');
+          c2d.drawImage(img, 0, 0, w, h);
+          const id = c2d.getImageData(0, 0, w, h);
+          const d = id.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const r = d[i], g = d[i + 1], b = d[i + 2];
+            if (r > 105 && r > g * 1.7 && r > b * 1.7) {
+              d[i] = Math.min(255, Math.round(r * 1.1));
+              d[i + 1] = Math.round(g * 0.18);
+              d[i + 2] = Math.round(b * 0.18);
+              d[i + 3] = 255;
+            } else {
+              d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 255;
+            }
+          }
+          c2d.putImageData(id, 0, 0);
+          const eTex = new THREE.CanvasTexture(cv);
+          eTex.colorSpace = THREE.SRGBColorSpace;
+          eTex.flipY = mat.map.flipY;
+          eTex.wrapS = mat.map.wrapS;
+          eTex.wrapT = mat.map.wrapT;
+          eTex.needsUpdate = true;
+          mat.emissiveMap = eTex;
+          mat.emissive.setHex(0x8b1515);
+          mat.emissiveIntensity = 0.75;
+          mat.needsUpdate = true;
+        } else if (mat.emissiveMap && mat.emissive.getHex() === 0) {
+          mat.emissive.setHex(0xffffff);
+          mat.emissiveIntensity = 1.1;
+        }
+        mat.envMapIntensity = Math.max(mat.envMapIntensity ?? 1.0, 1.25);
+      }
     }
   });
 

@@ -137,3 +137,137 @@ export function createMoonBackdrop(moonLightPos: THREE.Vector3): THREE.Group {
 
   return group;
 }
+
+/**
+ * Builds a lightweight procedural night-sky gradient dome (`fog: false`, `depthWrite: false`)
+ * that blends smoothly from the misty slate-blue horizon into deep obsidian zenith.
+ */
+export function createNightSkyDome(): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(220, 24, 16);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uHorizonColor: { value: new THREE.Color(0x101622) },
+      uMidSkyColor: { value: new THREE.Color(0x0a101d) },
+      uZenithColor: { value: new THREE.Color(0x04060b) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldDir;
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldDir = normalize(worldPos.xyz);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uHorizonColor;
+      uniform vec3 uMidSkyColor;
+      uniform vec3 uZenithColor;
+      varying vec3 vWorldDir;
+      void main() {
+        float h = clamp(vWorldDir.y, 0.0, 1.0);
+        vec3 col = mix(uHorizonColor, uMidSkyColor, smoothstep(0.0, 0.28, h));
+        col = mix(col, uZenithColor, smoothstep(0.20, 0.78, h));
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const dome = new THREE.Mesh(geo, mat);
+  dome.name = 'NightSkyDome';
+  return dome;
+}
+
+/**
+ * Builds a masked emissiveMap from a material's albedo texture isolating only crimson/red pixels
+ * (e.g. Ashen Knight helmet horns) so white/silver armor sharing the atlas is never tinted red.
+ */
+function createRedAccentEmissiveMap(baseMap: THREE.Texture): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined' || !baseMap.image) return null;
+  const img = baseMap.image as HTMLImageElement | HTMLCanvasElement | ImageBitmap;
+  const w = Math.min(512, (img as { width?: number }).width || 512);
+  const h = Math.min(512, (img as { height?: number }).height || 512);
+  if (w <= 0 || h <= 0) return null;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    // Isolate saturated crimson/red pixels only; keep white/grey/silver/dark pixels black
+    if (r > 105 && r > g * 1.7 && r > b * 1.7) {
+      data[i] = Math.min(255, Math.round(r * 1.1));
+      data[i + 1] = Math.round(g * 0.18);
+      data[i + 2] = Math.round(b * 0.18);
+      data[i + 3] = 255;
+    } else {
+      data[i] = 0;
+      data[i + 1] = 0;
+      data[i + 2] = 0;
+      data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = baseMap.flipY;
+  tex.wrapS = baseMap.wrapS;
+  tex.wrapT = baseMap.wrapT;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Normalizes PBR material properties on loaded character/boss GLBs:
+ * - Converts alpha-blended tattered cloaks to crisp alphaTest cutouts with depthWrite
+ * - Isolates red horn/accent emissive glow on shared top_armor_mat atlases without tinting white plate
+ * - Ensures metallic armor receives strong PMREM environment reflections
+ */
+export function applyDarkFantasyMaterialFixes(root: THREE.Object3D): void {
+  const processedMats = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!(mat instanceof THREE.MeshStandardMaterial) || processedMats.has(mat)) continue;
+      processedMats.add(mat);
+      const matName = (mat.name || '').toLowerCase();
+
+      if (matName.includes('cloak') && mat.transparent) {
+        mat.alphaTest = 0.35;
+        mat.transparent = false;
+        mat.depthWrite = true;
+        mat.side = THREE.DoubleSide;
+        mat.needsUpdate = true;
+      }
+
+      if (matName.includes('top_armor') && mat.map) {
+        const maskedEmissive = createRedAccentEmissiveMap(mat.map);
+        if (maskedEmissive) {
+          mat.emissiveMap = maskedEmissive;
+          mat.emissive.setHex(0x8b1515);
+          mat.emissiveIntensity = 0.75;
+          mat.needsUpdate = true;
+        }
+      } else if (mat.emissiveMap && mat.emissive.getHex() === 0) {
+        mat.emissive.setHex(0xffffff);
+        mat.emissiveIntensity = 1.1;
+      }
+
+      mat.envMapIntensity = Math.max(mat.envMapIntensity ?? 1.0, 1.2);
+    }
+  });
+}

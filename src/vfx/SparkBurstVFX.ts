@@ -220,8 +220,10 @@ export class SparkBurstVFX {
 
   public reset(): void {
     for (const b of this.pool) {
-      b.sparkPs.restart();
-      b.emberPs.restart();
+      b.sparkPs.stop();
+      b.sparkPs.particles.length = 0;
+      b.emberPs.stop();
+      b.emberPs.particles.length = 0;
     }
     this.currentIndex = 0;
   }

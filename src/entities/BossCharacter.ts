@@ -29,6 +29,7 @@ import {
 } from './boss/combat/BossCombatSignals';
 import { BossLocomotionAnimator, type BossLocomotionWeights } from './boss/animation/BossLocomotionAnimator';
 import { CloakTrackController } from '../utils/CloakTrackController';
+import { applyDarkFantasyMaterialFixes } from '../utils/DarkEnvironment';
 import { BossUpperLowerBodyController } from './boss/animation/BossUpperLowerBodyController';
 import { BossActionRunner } from './boss/actions/BossActionRunner';
 import { BossTwoHandIK } from './boss/BossTwoHandIK';
@@ -442,6 +443,8 @@ export class BossCharacter {
         }
       }
     });
+
+    applyDarkFantasyMaterialFixes(this.modelScene);
 
     // 4. Locate target socket hand bone (specifically mixamorig:RightHand, RightHand, PalmR)
     this.cloakController.bind(this.modelScene, {

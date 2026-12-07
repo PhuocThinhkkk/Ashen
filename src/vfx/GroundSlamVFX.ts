@@ -262,14 +262,18 @@ export class GroundSlamVFX {
    * Immediately recycles all active ground crack decals and resets particle emitters.
    */
   public reset(): void {
+    this.decalPool.reset();
     for (const ps of this.dustPool) {
-      ps.restart();
+      ps.stop();
+      ps.particles.length = 0;
     }
     for (const ps of this.debrisPool) {
-      ps.restart();
+      ps.stop();
+      ps.particles.length = 0;
     }
     for (const ps of this.shockwavePool) {
-      ps.restart();
+      ps.stop();
+      ps.particles.length = 0;
     }
     this.dustIndex = 0;
     this.debrisIndex = 0;

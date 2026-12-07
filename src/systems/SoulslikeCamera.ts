@@ -67,7 +67,7 @@ export class SoulslikeCamera {
   ) {
     this.camera.fov = 48;
     this.camera.near = 0.1;
-    this.camera.far = 100;
+    this.camera.far = 260;
     this.camera.updateProjectionMatrix();
   }
 

@@ -184,9 +184,11 @@ export class VFXSystem {
     this.groundSlamVFX.reset();
     this.roarShockwaveVFX.reset();
     for (let i = 0; i < this.footDustPool.length; i++) {
-      this.footDustPool[i].restart();
+      this.footDustPool[i].stop();
+      this.footDustPool[i].particles.length = 0;
     }
     this.footDustIndex = 0;
+    this.batchRenderer.update(0);
   }
 
   /**

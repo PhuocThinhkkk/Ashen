@@ -70,7 +70,7 @@ export const DEFAULT_SETTINGS: GameSettingsData = {
     maxDpr: mobile ? 1.0 : (typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 2),
     shadowQuality: mobile ? 'low' : 'high',
     exposure: 1.1,
-    environmentLighting: !mobile,
+    environmentLighting: true,
     moonSky: !mobile,
     cloakAnimation: true,
   },

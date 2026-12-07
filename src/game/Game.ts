@@ -29,7 +29,7 @@ import { GameDiagnostics } from './lifecycle/GameDiagnostics';
 import { LockOnSystem } from './systems/LockOnSystem';
 import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
 import { SkinRegistry } from '../config/skins/SkinRegistry';
-import { createDarkFantasyEnvMap, createMoonBackdrop } from '../utils/DarkEnvironment';
+import { createDarkFantasyEnvMap, createMoonBackdrop, createNightSkyDome } from '../utils/DarkEnvironment';
 
 export const AVAILABLE_PLAYER_MODELS = SkinRegistry.getPlayerSkins().map((s) => ({
   id: s.id,
@@ -44,7 +44,7 @@ export const AVAILABLE_BOSS_MODELS = SkinRegistry.getBossSkins().map((s) => ({
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(48, 1, 0.1, 100);
+  private readonly camera = new THREE.PerspectiveCamera(48, 1, 0.1, 260);
 
   private readonly arena = new Arena({ radius: 21.0 });
   private readonly player = new PlayerCharacter();
@@ -561,35 +561,37 @@ export class Game {
   }
 
   private buildScene(): void {
-    // 1. Atmosphere & Fog (Dark Gothic Night)
-    this.scene.background = new THREE.Color(0x0a0e16);
-    this.scene.fog = new THREE.Fog(0x0b101a, 16, 60);
+    // 1. Atmosphere & Fog (Dark Gothic Night — horizon matched to NightSkyDome)
+    this.scene.background = new THREE.Color(0x101622);
+    this.scene.fog = new THREE.FogExp2(0x101622, 0.020);
+    this.scene.add(createNightSkyDome());
 
-    // 2. Ambient & Directional Moonlight
-    const hemiLight = new THREE.HemisphereLight(0x506888, 0x222a36, 0.7);
+    // 2. Three-Point Dark-Fantasy Lighting (Cool Moonlight Key + Warm Ember Rim + Restrained Fill)
+    const hemiLight = new THREE.HemisphereLight(0x4b6388, 0x1a1512, 0.34);
     this.scene.add(hemiLight);
 
-    this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.8);
+    this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.7);
     this.moonLight.position.set(-14, 24, 16);
     this.moonLight.castShadow = true;
     this.moonLight.shadow.mapSize.set(2048, 2048);
-    this.moonLight.shadow.bias = -0.0003;
-    this.moonLight.shadow.camera.near = 1;
-    this.moonLight.shadow.camera.far = 55;
-    this.moonLight.shadow.camera.left = -20;
-    this.moonLight.shadow.camera.right = 20;
-    this.moonLight.shadow.camera.top = 20;
-    this.moonLight.shadow.camera.bottom = -20;
+    this.moonLight.shadow.bias = -0.0002;
+    this.moonLight.shadow.normalBias = 0.022;
+    this.moonLight.shadow.camera.near = 2;
+    this.moonLight.shadow.camera.far = 52;
+    this.moonLight.shadow.camera.left = -15;
+    this.moonLight.shadow.camera.right = 15;
+    this.moonLight.shadow.camera.top = 15;
+    this.moonLight.shadow.camera.bottom = -15;
     this.scene.add(this.moonLight);
 
-    // Distant Moon disc + atmospheric halo aligned with moonLight
-    this.moonBackdrop = createMoonBackdrop(this.moonLight.position);
+    // Distant Moon disc + atmospheric halo positioned in upper sky behind Malakhor
+    this.moonBackdrop = createMoonBackdrop(new THREE.Vector3(-28, 42, -145));
     this.moonBackdrop.visible = this.settingsManager.data.graphics.moonSky;
     this.scene.add(this.moonBackdrop);
 
-    // Rim light from opposite angle
-    const rimLight = new THREE.DirectionalLight(0x5577aa, 0.85);
-    rimLight.position.set(16, 12, -14);
+    // Warm amber/ember rim light from opposite angle for DS3 silhouette separation
+    const rimLight = new THREE.DirectionalLight(0xd4844a, 1.35);
+    rimLight.position.set(15, 9, -15);
     this.scene.add(rimLight);
 
     // 3. Add Sanctuary Arena, Player & Boss
