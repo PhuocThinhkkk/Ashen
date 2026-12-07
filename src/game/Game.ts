@@ -182,11 +182,37 @@ export class Game {
       currentPlayerSkinId: this.player.modelId,
       currentBossSkinId: this.boss.modelId,
       onConfirmSelection: async (playerSkinId: string, bossSkinId: string) => {
-        if (playerSkinId !== this.player.modelId) {
-          await this.setPlayerModel(playerSkinId);
+        const swapPlayer = playerSkinId !== this.player.modelId;
+        const swapBoss = bossSkinId !== this.boss.modelId;
+        const loads: Promise<void>[] = [];
+        if (swapPlayer) {
+          loads.push(
+            this.player.loadModel(playerSkinId).then(() => {
+              this.player.setVfxAndAudio(this.vfx, this.audio);
+            }),
+          );
         }
-        if (bossSkinId !== this.boss.modelId) {
-          await this.setBossModel(bossSkinId);
+        if (swapBoss) {
+          loads.push(
+            this.boss.loadModel(bossSkinId).then(() => {
+              this.bindBossSignals();
+            }),
+          );
+        }
+        if (loads.length > 0) {
+          await Promise.all(loads);
+          MatchPrewarmer.prewarmSwappedModels(
+            this.player,
+            this.boss,
+            this.renderer,
+            this.scene,
+            this.camera,
+            { prewarmPlayer: swapPlayer, prewarmBoss: swapBoss },
+          );
+          this.hud.syncModels(this.player.modelId, this.boss.modelId);
+          this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
+          this.characterSelectionModal.syncModels(this.player.modelId, this.boss.modelId);
+          this.publishDiagnostics();
         }
         this.resetRun();
         this.canvas.focus();
@@ -475,6 +501,14 @@ export class Game {
   public async setPlayerModel(modelId: string): Promise<void> {
     await this.player.loadModel(modelId);
     this.player.setVfxAndAudio(this.vfx, this.audio);
+    MatchPrewarmer.prewarmSwappedModels(
+      this.player,
+      this.boss,
+      this.renderer,
+      this.scene,
+      this.camera,
+      { prewarmPlayer: true, prewarmBoss: false },
+    );
     this.hud.syncModels(this.player.modelId, this.boss.modelId);
     this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
     this.characterSelectionModal.syncModels(this.player.modelId, this.boss.modelId);
@@ -485,6 +519,14 @@ export class Game {
   public async setBossModel(modelId: string): Promise<void> {
     await this.boss.loadModel(modelId);
     this.bindBossSignals();
+    MatchPrewarmer.prewarmSwappedModels(
+      this.player,
+      this.boss,
+      this.renderer,
+      this.scene,
+      this.camera,
+      { prewarmPlayer: false, prewarmBoss: true },
+    );
     this.hud.syncModels(this.player.modelId, this.boss.modelId);
     this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
     this.characterSelectionModal.syncModels(this.player.modelId, this.boss.modelId);

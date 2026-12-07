@@ -25,6 +25,7 @@ import { PlayerCombat } from './player/PlayerCombat';
 import { PlayerLocomotion } from './player/PlayerLocomotion';
 import { PlayerDualLayerAnimator } from './player/PlayerDualLayerAnimator';
 import { CloakTrackController } from '../utils/CloakTrackController';
+import { disposeObject3D } from '../utils/dispose';
 
 const _playerHitboxScratch = new THREE.Vector3();
 const _playerSegBaseScratch = new THREE.Vector3();
@@ -221,6 +222,9 @@ export class PlayerCharacter {
     if (this.flaskMesh && this.flaskMesh.parent) {
       this.flaskMesh.parent.remove(this.flaskMesh);
     }
+    if (this.flaskMesh) {
+      disposeObject3D(this.flaskMesh);
+    }
     this.flaskMesh = null;
     this.leftHandBone = null;
     this.spineBones = [];
@@ -228,21 +232,16 @@ export class PlayerCharacter {
     // 2. Stop and dispose existing model scene & animations
     if (this.mixer) {
       this.mixer.stopAllAction();
+      if (this.modelScene) {
+        this.mixer.uncacheRoot(this.modelScene);
+      }
+      this.mixer = null;
     }
     this.animator.clear();
 
     if (this.modelScene) {
       this.group.remove(this.modelScene);
-      this.modelScene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
-          } else {
-            obj.material?.dispose();
-          }
-        }
-      });
+      disposeObject3D(this.modelScene);
       this.modelScene = null;
       this.handBone = null;
     }
@@ -587,6 +586,7 @@ export class PlayerCharacter {
     lockedTargetPos: THREE.Vector3 | null,
     arenaRadius: number,
   ): void {
+    if (!this.isLoaded) return;
     // 1. Sync upper/lower time & timeScale BEFORE mixer.update so both layers evaluate cleanly
     this.animator.syncNormalizedTime();
     if (this.mixer) {
@@ -823,35 +823,12 @@ export class PlayerCharacter {
     if (this.flaskMesh && this.flaskMesh.parent) {
       this.flaskMesh.parent.remove(this.flaskMesh);
     }
-    this.flaskMesh?.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.geometry.dispose();
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach((m) => m.dispose());
-        } else {
-          obj.material?.dispose();
-        }
-      }
-    });
-    this.swordObject?.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.geometry.dispose();
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach((m) => m.dispose());
-        } else {
-          obj.material?.dispose();
-        }
-      }
-    });
-    this.group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.geometry.dispose();
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach((m) => m.dispose());
-        } else {
-          obj.material.dispose();
-        }
-      }
-    });
+    if (this.flaskMesh) {
+      disposeObject3D(this.flaskMesh);
+    }
+    if (this.swordObject) {
+      disposeObject3D(this.swordObject);
+    }
+    disposeObject3D(this.group);
   }
 }

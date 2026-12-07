@@ -204,6 +204,15 @@ export class BossUpperLowerBodyController {
     this.activeDodgeLowerAction = null;
     this.activeDodgeDirection = null;
     this.repositionUpperGuardAction = null;
+    this.turnLeftAction = null;
+    this.turnRightAction = null;
+    this.turnUpperIdleAction = null;
+    this.turnDirection = null;
+    this.currentTurnLeftWeight = 0;
+    this.currentTurnRightWeight = 0;
+    this.targetTurnLeftWeight = 0;
+    this.targetTurnRightWeight = 0;
+    this.locomotion.clearBindings();
   }
 
   public initLocomotionBlendLayer(): void {

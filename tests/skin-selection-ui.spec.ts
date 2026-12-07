@@ -61,11 +61,12 @@ test.describe('Elden Ring-Style Gothic Character & Skin Selection UI', () => {
     await page.screenshot({ path: path.join(SHOT_DIR, 'ui-2a-boss-carousel.png') });
     await page.locator('#cs-confirm-step-btn').click();
 
-    // 3. Step 2B: Back on Role Split -> Click PLAYER role -> Elden Ring Character Base (Knight + 9 stats + gear)
+    // 3. Step 2B: Back on Role Split -> Click PLAYER role -> Elden Ring Character Base (Knight + starting gear, no Attribute Points)
     await expect(page.locator('#cs-role-player-card')).toBeVisible();
     await page.locator('#cs-role-player-card').click();
     await expect(page.locator('#cs-knight-base-card')).toBeVisible();
-    await expect(page.locator('.cs-attr-row')).toHaveCount(9);
+    await expect(page.locator('.cs-attr-grid')).toHaveCount(0);
+    await expect(page.locator('.cs-attr-row')).toHaveCount(0);
     await expect(page.locator('.cs-equip-item')).toHaveCount(3);
     await page.screenshot({ path: path.join(SHOT_DIR, 'ui-2b-knight-base.png') });
 

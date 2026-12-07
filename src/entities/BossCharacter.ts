@@ -32,6 +32,7 @@ import { CloakTrackController } from '../utils/CloakTrackController';
 import { BossUpperLowerBodyController } from './boss/animation/BossUpperLowerBodyController';
 import { BossActionRunner } from './boss/actions/BossActionRunner';
 import { BossTwoHandIK } from './boss/BossTwoHandIK';
+import { disposeObject3D } from '../utils/dispose';
 
 const _slamPosScratch = new THREE.Vector3();
 const _slamFwdScratch = new THREE.Vector3();
@@ -381,22 +382,17 @@ export class BossCharacter {
     // 2. Stop and dispose existing model scene & animations
     if (this.mixer) {
       this.mixer.stopAllAction();
+      if (this.modelScene) {
+        this.mixer.uncacheRoot(this.modelScene);
+      }
+      this.mixer = null;
     }
     this.bodyController.clearBindings();
     this.currentActionName = '';
 
     if (this.modelScene) {
       this.group.remove(this.modelScene);
-      this.modelScene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
-          } else {
-            obj.material?.dispose();
-          }
-        }
-      });
+      disposeObject3D(this.modelScene);
       this.modelScene = null;
       this.handBone = null;
       this.twoHandIK.clear();
@@ -682,6 +678,7 @@ export class BossCharacter {
     arenaRadius: number,
     arena?: any,
   ): void {
+    if (!this.isLoaded) return;
     this.bodyController.updateFrame(
       delta,
       this.group.position,
@@ -969,15 +966,13 @@ export class BossCharacter {
     this.footHitboxDebugger.dispose();
     this.bodyController.dispose();
     this.weapon.dispose();
-    this.group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.geometry.dispose();
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach((m) => m.dispose());
-        } else {
-          obj.material.dispose();
-        }
+    if (this.mixer) {
+      this.mixer.stopAllAction();
+      if (this.modelScene) {
+        this.mixer.uncacheRoot(this.modelScene);
       }
-    });
+      this.mixer = null;
+    }
+    disposeObject3D(this.group);
   }
 }

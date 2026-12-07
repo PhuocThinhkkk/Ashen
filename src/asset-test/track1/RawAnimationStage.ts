@@ -237,6 +237,9 @@ export class RawAnimationStage {
     }
 
     if (this.playerHandBone && this.axeObject) {
+      if (skinEntry?.weaponSocket) {
+        Object.assign(this.playerSocket, skinEntry.weaponSocket);
+      }
       applyWeaponSocketTransform(this.axeObject, this.playerSocket, this.playerHandBone);
       this.playerHandBone.add(this.axeObject);
       this.playerHitboxDebugger.attachToBone(this.playerHandBone);
@@ -245,7 +248,10 @@ export class RawAnimationStage {
 
     if (this.playerLeftHandBone) {
       onStatusUpdate?.('Loading health_potions.glb...');
-      this.potionObject = await loadHealingFlaskMesh(this.loader, this.playerLeftHandBone);
+      if (skinEntry?.potionSocket) {
+        Object.assign(this.potionSocket, skinEntry.potionSocket);
+      }
+      this.potionObject = await loadHealingFlaskMesh(this.loader, this.playerLeftHandBone, this.potionSocket);
       this.potionObject.visible = true;
       applyWeaponSocketTransform(this.potionObject, this.potionSocket, this.playerLeftHandBone);
       this.playerLeftHandBone.add(this.potionObject);
@@ -273,9 +279,10 @@ export class RawAnimationStage {
    */
   public async loadBoss(
     onStatusUpdate?: (status: string, isError?: boolean) => void,
+    modelId = 'malakhor',
   ): Promise<void> {
     if (!this.scene) return;
-    onStatusUpdate?.('Loading titan.glb...');
+    onStatusUpdate?.(`Loading ${modelId}.glb...`);
 
     if (this.currentBossScene) {
       if (this.bossMixer) this.bossMixer.stopAllAction();
@@ -285,7 +292,9 @@ export class RawAnimationStage {
       this.scene.remove(this.currentBossScene);
     }
 
-    const bossGltf = await ModelLoader.loadModel('boss', 'malakhor');
+    const skinEntry = ModelLoader.getSkinEntry('boss', modelId);
+    const resolvedBossId = skinEntry?.id ?? modelId;
+    const bossGltf = await ModelLoader.loadModel('boss', resolvedBossId);
     this.currentBossScene = bossGltf.scene;
     this.currentBossScene.position.copy(CONFIG.track1.bossPos);
 
@@ -368,6 +377,9 @@ export class RawAnimationStage {
     }
 
     if (this.bossHandBone && this.bossSwordGroup) {
+      if (skinEntry?.weaponSocket) {
+        Object.assign(this.bossSocket, skinEntry.weaponSocket);
+      }
       applyWeaponSocketTransform(this.bossSwordGroup, this.bossSocket, this.bossHandBone);
       this.bossHandBone.add(this.bossSwordGroup);
       this.bossHitboxDebugger.attachToBone(this.bossHandBone);

@@ -71,17 +71,6 @@ export const PLAYER_CLASSES: readonly PlayerClassDefinition[] = Object.freeze([
     subtitle: 'Oathbound Vanguard',
     description: 'Armored wanderer of the Ashen Sanctuary. Balanced vigor, martial poise, and greatsword mastery.',
     defaultSkinId: DEFAULT_PLAYER_SKIN_ID,
-    attributes: {
-      level: 9,
-      vigor: 15,
-      mind: 10,
-      endurance: 11,
-      strength: 14,
-      dexterity: 12,
-      intelligence: 9,
-      faith: 9,
-      arcane: 7,
-    },
     equipment: [
       { id: 'chevalier_sword', name: 'Chevalier Broadsword', slot: 'weapon' },
       { id: 'crimson_flask', name: 'Crimson Tears Flask', slot: 'flask' },

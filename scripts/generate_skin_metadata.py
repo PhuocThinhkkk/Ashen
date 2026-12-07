@@ -195,7 +195,8 @@ def load_armature_and_meshes(glb_path: Path, target_height_m: float):
 
         if thumb is not None and pinky is not None and (thumb - pinky).length > 1e-4:
             l_dir = (thumb - pinky).normalized()
-            palm_vec = f_dir.cross(l_dir) if side == "Right" else l_dir.cross(f_dir)
+            # Right hand: f_dir (wrist->middle) x l_dir (pinky->thumb) points dorsally; l_dir x f_dir points palmarly inward.
+            palm_vec = l_dir.cross(f_dir) if side == "Right" else f_dir.cross(l_dir)
             if palm_vec.length < 1e-4:
                 palm_vec = rot_rt @ Vector((0.0, 0.0, 1.0))
             p_dir = palm_vec.normalized()
@@ -250,13 +251,14 @@ def calibrate_socket(ref_hand, tgt_hand, default_socket: dict, height_scale: flo
     if ref_hand is None or tgt_hand is None:
         return dict(default_socket)
 
+    # Three.js Euler(..., 'XYZ') is intrinsic XYZ (Rx * Ry * Rz), which equals Blender extrinsic 'ZYX'.
     def_rot = Euler(
         (
             math.radians(default_socket["rotX"]),
             math.radians(default_socket["rotY"]),
             math.radians(default_socket["rotZ"]),
         ),
-        "XYZ",
+        "ZYX",
     ).to_matrix()
 
     def_pos_m = Vector((default_socket["posX"], default_socket["posY"], default_socket["posZ"])) * 0.01
@@ -266,7 +268,7 @@ def calibrate_socket(ref_hand, tgt_hand, default_socket: dict, height_scale: flo
     rel_anat_weapon_rot = ref_hand["anat_rot"].inverted() @ ref_world_weapon_rot
     tgt_world_weapon_rot = tgt_hand["anat_rot"] @ rel_anat_weapon_rot
     tgt_local_rot_m = tgt_hand["bone_rot"].inverted() @ tgt_world_weapon_rot
-    eul = tgt_local_rot_m.to_euler("XYZ")
+    eul = tgt_local_rot_m.to_euler("ZYX")
 
     # Position calibrated relative to anatomical palm grip center:
     ref_world_offset = ref_hand["bone_rot"] @ def_pos_m

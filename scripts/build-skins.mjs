@@ -21,8 +21,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { resolveBlenderPath } from './build-models.mjs';
 import { renderPreviewsForSkins } from './render-skin-previews.mjs';
+
+function resolveBlenderPath() {
+  if (process.env.BLENDER_PATH && fs.existsSync(process.env.BLENDER_PATH)) {
+    return process.env.BLENDER_PATH;
+  }
+  const probe = spawnSync('blender', ['--version'], { stdio: 'ignore' });
+  if (probe.status === 0) return 'blender';
+  if (process.platform === 'win32') {
+    const base = 'C:\\Program Files\\Blender Foundation';
+    if (fs.existsSync(base)) {
+      const dirs = fs.readdirSync(base).sort().reverse();
+      for (const d of dirs) {
+        const exe = path.join(base, d, 'blender.exe');
+        if (fs.existsSync(exe)) return exe;
+      }
+    }
+  }
+  throw new Error('Blender executable not found on PATH or in Program Files.');
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

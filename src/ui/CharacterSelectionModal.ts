@@ -30,7 +30,7 @@ function escapeHtml(raw: string): string {
 /**
  * Elden Ring-inspired Gothic Role, Character Base, and Skin Selection Overlay.
  * Strictly free of emojis; displays `preview.png`, skin lore name/description,
- * and Knight base class 9-stat attribute table + equipment icons.
+ * and Knight base class starting equipment icons.
  */
 export class CharacterSelectionModal {
   private readonly modalEl: HTMLElement;
@@ -236,7 +236,7 @@ export class CharacterSelectionModal {
           </div>
           <div class="cs-role-meta">
             <h3 class="cs-role-name">WARRIOR</h3>
-            <p class="cs-role-sub">Inspect the Knight character base, attributes, starting armaments, and select armor skins.</p>
+            <p class="cs-role-sub">Inspect the Knight character base, starting armaments, and select armor skins.</p>
             <div class="cs-role-active">
               <span>Knight — ${escapeHtml(activePlayer.name)}</span>
               <span>CUSTOMIZE &rsaquo;</span>
@@ -264,28 +264,6 @@ export class CharacterSelectionModal {
 
   private renderKnightBase(activePlayer: SkinEntry): string {
     const cls = SkinRegistry.getPlayerClass('knight');
-    const a = cls.attributes;
-    const stats: Array<[string, number, boolean?]> = [
-      ['Level', a.level, true],
-      ['Vigor', a.vigor],
-      ['Mind', a.mind],
-      ['Endurance', a.endurance],
-      ['Strength', a.strength],
-      ['Dexterity', a.dexterity],
-      ['Intelligence', a.intelligence],
-      ['Faith', a.faith],
-      ['Arcane', a.arcane],
-    ];
-
-    const statsHtml = stats
-      .map(
-        ([label, val, isLevel]) => `
-        <div class="cs-attr-row ${isLevel ? 'is-level' : ''}">
-          <span class="cs-attr-label">${label}</span>
-          <span class="cs-attr-val">${val}</span>
-        </div>`,
-      )
-      .join('');
 
     const equipHtml = cls.equipment
       .map((eq) => {
@@ -320,10 +298,6 @@ export class CharacterSelectionModal {
         </button>
 
         <div class="cs-stats-column">
-          <div class="cs-section-box">
-            <h4 class="cs-section-heading">ATTRIBUTE POINTS</h4>
-            <div class="cs-attr-grid">${statsHtml}</div>
-          </div>
           <div class="cs-section-box">
             <h4 class="cs-section-heading">STARTING EQUIPMENT</h4>
             <div class="cs-equip-grid">${equipHtml}</div>

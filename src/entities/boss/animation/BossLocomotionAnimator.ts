@@ -301,6 +301,17 @@ export class BossLocomotionAnimator {
     this.locomotionPhase = 0;
   }
 
+  public clearBindings(): void {
+    this.idleAction = null;
+    this.walkForwardAction = null;
+    this.walkBackAction = null;
+    this.strafeLeftAction = null;
+    this.strafeRightAction = null;
+    this.runAction = null;
+    this.locoActionSet.clear();
+    this.outgoingAction = null;
+  }
+
   public reset(): void {
     this.outgoingAction = null;
     this.hasStartedRecoveryBlend = false;

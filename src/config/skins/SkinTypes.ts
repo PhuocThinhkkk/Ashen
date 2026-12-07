@@ -33,18 +33,6 @@ export interface SkinEntry extends SkinJsonConfig {
   previewUrl: string;
 }
 
-export interface ClassAttributeSet {
-  level: number;
-  vigor: number;
-  mind: number;
-  endurance: number;
-  strength: number;
-  dexterity: number;
-  intelligence: number;
-  faith: number;
-  arcane: number;
-}
-
 export interface ClassEquipmentItem {
   id: string;
   name: string;
@@ -57,6 +45,5 @@ export interface PlayerClassDefinition {
   subtitle: string;
   description: string;
   defaultSkinId: string;
-  attributes: ClassAttributeSet;
   equipment: ClassEquipmentItem[];
 }
