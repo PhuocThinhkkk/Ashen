@@ -71,7 +71,7 @@ export class Arena {
 
     this.floorRoughness.wrapS = THREE.RepeatWrapping;
     this.floorRoughness.wrapT = THREE.RepeatWrapping;
-    this.floorRoughness.repeat.set(26, 26);
+    this.floorRoughness.repeat.set(52, 52);
 
     // Wide flat plain ground at y = 0 extending beyond fog horizon (260x260)
     const floorGeo = new THREE.PlaneGeometry(260, 260, 2, 2);
@@ -183,13 +183,15 @@ export class Arena {
 
     const dummy = new THREE.Object3D();
     for (let i = 0; i < count; i++) {
-      // Deterministic pseudo-random distribution around 360° perimeter (28m–42m)
+      // Deterministic pseudo-random distribution around 360° perimeter
       const hash1 = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
       const hash2 = Math.abs(Math.sin(i * 78.233 + 1.7) * 43758.5453) % 1;
       const hash3 = Math.abs(Math.sin(i * 39.425 + 4.1) * 43758.5453) % 1;
 
       const angle = (i / count) * Math.PI * 2 + (hash1 - 0.5) * 0.18;
-      const dist = 28.0 + hash2 * 14.0;
+      // Keep southern pillars inside moonLight [-46, 46] shadow frustum (26m-33m)
+      const isSouth = Math.sin(angle) > 0;
+      const dist = isSouth ? 26.0 + hash2 * 7.0 : 28.0 + hash2 * 14.0;
       const widthScale = 0.8 + hash3 * 0.6;
       // Dramatic height range: ~2.5m broken stumps to ~13m towering monoliths
       const heightScale = 0.31 + Math.pow(hash1, 1.35) * 1.29;
@@ -328,7 +330,7 @@ export class Arena {
 
   private createPlainTexture(): THREE.CanvasTexture {
     if (typeof document === 'undefined') {
-      const data = new Uint8Array([70, 63, 53, 255]);
+      const data = new Uint8Array([43, 39, 33, 255]);
       return new THREE.DataTexture(data, 1, 1) as unknown as THREE.CanvasTexture;
     }
 
@@ -337,18 +339,18 @@ export class Arena {
     canvas.height = 512;
     const ctx = canvas.getContext('2d')!;
 
-    // Base earthy dirt & stone tone
-    ctx.fillStyle = '#3a332a';
+    // Dark volcanic ash & weathered stone base (~38% darker)
+    ctx.fillStyle = '#24201a';
     ctx.fillRect(0, 0, 512, 512);
 
-    // Natural soil & rock speckling
+    // Natural dark ash & rock speckling
     for (let i = 0; i < 3000; i++) {
       const px = Math.random() * 512;
       const py = Math.random() * 512;
-      const shade = Math.floor(Math.random() * 30 - 15);
-      const r = Math.min(255, Math.max(0, 65 + shade));
-      const g = Math.min(255, Math.max(0, 58 + shade));
-      const b = Math.min(255, Math.max(0, 48 + shade));
+      const shade = Math.floor(Math.random() * 18 - 9);
+      const r = Math.min(255, Math.max(0, 40 + shade));
+      const g = Math.min(255, Math.max(0, 36 + shade));
+      const b = Math.min(255, Math.max(0, 30 + shade));
       const radius = 1 + Math.random() * 2.5;
 
       ctx.fillStyle = `rgb(${r},${g},${b})`;
@@ -357,11 +359,11 @@ export class Arena {
       ctx.fill();
     }
 
-    // Coarse gravel grains
+    // Coarse dark gravel grains
     for (let i = 0; i < 1500; i++) {
       const px = Math.random() * 512;
       const py = Math.random() * 512;
-      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(90, 80, 68, 0.4)' : 'rgba(25, 20, 15, 0.5)';
+      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(56, 50, 42, 0.4)' : 'rgba(16, 13, 10, 0.5)';
       ctx.fillRect(px, py, 2, 2);
     }
 
@@ -372,7 +374,7 @@ export class Arena {
 
   private createPlainRoughness(): THREE.CanvasTexture {
     if (typeof document === 'undefined') {
-      const data = new Uint8Array([225, 225, 225, 255]);
+      const data = new Uint8Array([229, 229, 229, 255]);
       return new THREE.DataTexture(data, 1, 1) as unknown as THREE.CanvasTexture;
     }
 
@@ -381,32 +383,17 @@ export class Arena {
     canvas.height = 256;
     const ctx = canvas.getContext('2d')!;
 
-    // Base dry stone/ash roughness (~0.88)
-    ctx.fillStyle = 'rgb(225,225,225)';
+    // Uniform matte volcanic ash base roughness (~0.90)
+    ctx.fillStyle = 'rgb(229,229,229)';
     ctx.fillRect(0, 0, 256, 256);
 
-    // Macro-scale damp/burnished stone patches (lower roughness ~0.62-0.78) to catch moonlight grazing speculars
-    for (let i = 0; i < 45; i++) {
+    // Fine high-frequency micro-grain clamped to matte stone/ash range (0.85-0.95 -> 217-242)
+    for (let i = 0; i < 2400; i++) {
       const px = Math.random() * 256;
       const py = Math.random() * 256;
-      const r = 18 + Math.random() * 36;
-      const val = Math.floor(158 + Math.random() * 48);
-      const grad = ctx.createRadialGradient(px, py, 0, px, py, r);
-      grad.addColorStop(0, `rgba(${val},${val},${val},0.65)`);
-      grad.addColorStop(1, 'rgba(225,225,225,0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Fine grit roughness breakup
-    for (let i = 0; i < 900; i++) {
-      const px = Math.random() * 256;
-      const py = Math.random() * 256;
-      const v = Math.floor(190 + Math.random() * 60);
+      const v = Math.floor(217 + Math.random() * 26);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
-      ctx.fillRect(px, py, 2, 2);
+      ctx.fillRect(px, py, 1, 1);
     }
 
     const tex = new THREE.CanvasTexture(canvas);
