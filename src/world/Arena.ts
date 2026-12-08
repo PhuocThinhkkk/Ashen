@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SettingsManager } from '../systems/SettingsManager';
+import { getAssetUrl } from '../utils/assetPath';
 
 export interface ArenaConfig {
   radius: number;
@@ -41,50 +42,60 @@ export class Arena {
   public wallMesh!: THREE.Mesh;
   private readonly particleSystem: THREE.Points;
   private dustMaterial!: THREE.ShaderMaterial;
-  private floorTexture?: THREE.CanvasTexture;
-  private floorNormal?: THREE.CanvasTexture;
-  private floorRoughness?: THREE.CanvasTexture;
+  private floorTexture?: THREE.Texture;
+  private floorNormal?: THREE.Texture;
+  private floorRoughness?: THREE.Texture;
   private pillarTexture?: THREE.CanvasTexture;
   private pillarRoughness?: THREE.CanvasTexture;
 
   constructor(config: ArenaConfig = { radius: 21.0 }) {
     this.radius = config.radius;
     this.buildFlatPlain();
-    this.buildPerimeterRuins();
+    this.loadGothicEnvironment();
     this.particleSystem = this.buildAmbientDust();
     this.group.add(this.particleSystem);
   }
 
   private buildFlatPlain(): void {
-    // 1. Procedural Earthy Ground Texture
-    this.floorTexture = this.createPlainTexture();
-    this.floorNormal = this.createPlainNormal();
-    this.floorRoughness = this.createPlainRoughness();
+    // 1. Poly Haven CC0 1K Flagstone Courtyard PBR Textures (with Node fallback)
+    if (typeof window !== 'undefined') {
+      const texLoader = new THREE.TextureLoader();
+      this.floorTexture = texLoader.load(getAssetUrl('assets/environment/textures/floor_albedo.jpg'));
+      this.floorTexture.colorSpace = THREE.SRGBColorSpace;
+      this.floorNormal = texLoader.load(getAssetUrl('assets/environment/textures/floor_normal.jpg'));
+      this.floorNormal.colorSpace = THREE.NoColorSpace;
+      this.floorRoughness = texLoader.load(getAssetUrl('assets/environment/textures/floor_roughness.jpg'));
+      this.floorRoughness.colorSpace = THREE.NoColorSpace;
+    } else {
+      this.floorTexture = this.createPlainTexture();
+      this.floorNormal = this.createPlainNormal();
+      this.floorRoughness = this.createPlainRoughness();
+    }
 
     this.floorTexture.wrapS = THREE.RepeatWrapping;
     this.floorTexture.wrapT = THREE.RepeatWrapping;
-    this.floorTexture.repeat.set(52, 52);
+    this.floorTexture.repeat.set(9, 9);
 
     this.floorNormal.wrapS = THREE.RepeatWrapping;
     this.floorNormal.wrapT = THREE.RepeatWrapping;
-    this.floorNormal.repeat.set(52, 52);
+    this.floorNormal.repeat.set(9, 9);
 
     this.floorRoughness.wrapS = THREE.RepeatWrapping;
     this.floorRoughness.wrapT = THREE.RepeatWrapping;
-    this.floorRoughness.repeat.set(52, 52);
+    this.floorRoughness.repeat.set(9, 9);
 
-    // Wide flat plain ground at y = 0 extending beyond fog horizon (260x260)
-    const floorGeo = new THREE.PlaneGeometry(260, 260, 2, 2);
+    // Circular high-altitude floating stone platform at y = 0 (exposes cliff drop-off beyond r = 21.55m)
+    const floorGeo = new THREE.CircleGeometry(this.radius + 0.55, 64);
     floorGeo.rotateX(-Math.PI / 2);
 
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x625a4e,
-      roughness: 1.0,
+      color: 0x5c6678,
+      roughness: 0.92,
       metalness: 0.04,
-      envMapIntensity: 0.22,
+      envMapIntensity: 0.25,
       map: this.floorTexture,
       normalMap: this.floorNormal,
-      normalScale: new THREE.Vector2(0.75, 0.75),
+      normalScale: new THREE.Vector2(0.65, 0.65),
       roughnessMap: this.floorRoughness,
     });
 
@@ -94,22 +105,27 @@ export class Arena {
     this.floorMesh = floor;
     this.group.add(floor);
 
-    // Subtle dark weathered stone/ash border marking the combat zone
-    const boundaryGeo = new THREE.RingGeometry(this.radius - 0.45, this.radius + 0.45, 72);
-    boundaryGeo.rotateX(-Math.PI / 2);
-    const boundaryMat = new THREE.MeshStandardMaterial({
-      color: 0x26211c,
-      roughness: 0.96,
-      metalness: 0.02,
-      envMapIntensity: 0.18,
-      transparent: true,
-      opacity: 0.55,
-      depthWrite: false,
+    // Structured Gothic Courtyard Inlays (central medallion, mid ring, and outer stone curb)
+    const inlayMat = new THREE.MeshStandardMaterial({
+      color: 0x20242d,
+      roughness: 0.88,
+      metalness: 0.08,
+      envMapIntensity: 0.24,
     });
-    const boundary = new THREE.Mesh(boundaryGeo, boundaryMat);
-    boundary.position.y = 0.01;
-    boundary.receiveShadow = true;
-    this.group.add(boundary);
+    const ringSpecs: [number, number, number][] = [
+      [2.1, 2.55, 0.006],
+      [5.1, 5.65, 0.006],
+      [13.4, 14.0, 0.006],
+      [20.25, 21.25, 0.014],
+    ];
+    for (const [rIn, rOut, yPos] of ringSpecs) {
+      const rGeo = new THREE.RingGeometry(rIn, rOut, 64);
+      rGeo.rotateX(-Math.PI / 2);
+      const rMesh = new THREE.Mesh(rGeo, inlayMat);
+      rMesh.position.y = yPos;
+      rMesh.receiveShadow = true;
+      this.group.add(rMesh);
+    }
 
     // Invisible perimeter cylinder wall for raycast obstacle/boundary collision detection
     const wallGeo = new THREE.CylinderGeometry(this.radius, this.radius, 12, 64, 1, true);
@@ -123,145 +139,66 @@ export class Arena {
     this.group.add(this.wallMesh);
   }
 
-  private buildPerimeterRuins(): void {
-    // 1. Stepped base plinth + tapered weathered shaft + angled jagged broken top cap
-    const lowerPlinth = new THREE.BoxGeometry(2.3, 0.55, 2.3, 2, 1, 2);
-    lowerPlinth.translate(0, 0.275, 0);
+  private loadGothicEnvironment(): void {
+    if (typeof window === 'undefined') return;
+    const loader = new GLTFLoader();
 
-    const upperPlinth = new THREE.BoxGeometry(1.75, 0.5, 1.75, 2, 1, 2);
-    upperPlinth.translate(0, 0.8, 0);
+    loader.load(
+      getAssetUrl('assets/environment/arena_perimeter.glb'),
+      (gltf) => {
+        const root = gltf.scene;
+        root.name = 'gothic_arena_perimeter';
+        root.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          }
+        });
+        this.group.add(root);
+      },
+      undefined,
+      (err) => {
+        console.warn('[Arena] Failed to load arena_perimeter.glb:', err);
+      },
+    );
 
-    const shaft = new THREE.CylinderGeometry(0.62, 0.78, 6.2, 8, 6, false);
-    shaft.translate(0, 4.15, 0);
+    loader.load(
+      getAssetUrl('assets/environment/midground_ruins.glb'),
+      (gltf) => {
+        const root = gltf.scene;
+        root.name = 'gothic_midground_ruins';
+        root.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+          }
+        });
+        this.group.add(root);
+      },
+      undefined,
+      (err) => {
+        console.warn('[Arena] Failed to load midground_ruins.glb:', err);
+      },
+    );
 
-    // Jagged broken top cap (tilted/sheared)
-    const topCap = new THREE.CylinderGeometry(0.32, 0.64, 1.15, 7, 3, false);
-    topCap.rotateZ(0.28);
-    topCap.rotateX(-0.18);
-    topCap.translate(0.06, 7.55, 0);
-
-    const merged = mergeGeometries([lowerPlinth, upperPlinth, shaft, topCap], false);
-    lowerPlinth.dispose();
-    upperPlinth.dispose();
-    shaft.dispose();
-    topCap.dispose();
-    if (!merged) return;
-
-    // Deterministic stone weathering displacement (keep y <= 0.05 flat on ground)
-    const pos = merged.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vy = pos.getY(i);
-      const vz = pos.getZ(i);
-      if (vy > 0.05) {
-        const n = Math.sin(vx * 3.7 + vy * 2.3) * Math.cos(vz * 4.1 - vy * 1.9);
-        const chip = Math.sin(vy * 5.2 + vx * 6.1) * 0.045;
-        pos.setXYZ(i, vx + n * 0.065, vy + (vy > 6.8 ? chip * 2.2 : 0), vz + chip);
-      }
-    }
-    pos.needsUpdate = true;
-    merged.computeVertexNormals();
-
-    this.pillarTexture = this.createPillarStoneTexture();
-    this.pillarRoughness = this.createPillarRoughnessTexture();
-
-    const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x5c574f,
-      map: this.pillarTexture,
-      roughness: 1.0,
-      roughnessMap: this.pillarRoughness,
-      metalness: 0.06,
-      envMapIntensity: 0.35,
-      fog: true,
-    });
-
-    const count = 24;
-    const instanced = new THREE.InstancedMesh(merged, pillarMat, count);
-    instanced.name = 'arena_perimeter_pillars';
-    instanced.castShadow = true;
-    instanced.receiveShadow = false;
-
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < count; i++) {
-      // Deterministic pseudo-random distribution around 360° perimeter
-      const hash1 = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
-      const hash2 = Math.abs(Math.sin(i * 78.233 + 1.7) * 43758.5453) % 1;
-      const hash3 = Math.abs(Math.sin(i * 39.425 + 4.1) * 43758.5453) % 1;
-
-      const angle = (i / count) * Math.PI * 2 + (hash1 - 0.5) * 0.18;
-      // Keep southern pillars inside moonLight [-46, 46] shadow frustum (26m-33m)
-      const isSouth = Math.sin(angle) > 0;
-      const dist = isSouth ? 26.0 + hash2 * 7.0 : 28.0 + hash2 * 14.0;
-      const widthScale = 0.8 + hash3 * 0.6;
-      // Dramatic height range: ~2.5m broken stumps to ~13m towering monoliths
-      const heightScale = 0.31 + Math.pow(hash1, 1.35) * 1.29;
-
-      dummy.position.set(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
-      dummy.rotation.set((hash1 - 0.5) * 0.12, hash2 * Math.PI * 2, (hash3 - 0.5) * 0.12);
-      dummy.scale.set(widthScale, heightScale, widthScale);
-      dummy.updateMatrix();
-      instanced.setMatrixAt(i, dummy.matrix);
-    }
-    instanced.instanceMatrix.needsUpdate = true;
-    this.group.add(instanced);
-  }
-
-  private createPillarStoneTexture(): THREE.CanvasTexture {
-    if (typeof document === 'undefined') {
-      const data = new Uint8Array([80, 76, 70, 255]);
-      return new THREE.DataTexture(data, 1, 1) as unknown as THREE.CanvasTexture;
-    }
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#47433d';
-    ctx.fillRect(0, 0, 256, 256);
-
-    for (let i = 0; i < 60; i++) {
-      const y = (i / 60) * 256;
-      const v = 55 + Math.floor(Math.random() * 35);
-      ctx.fillStyle = `rgba(${v},${v - 3},${v - 7},0.35)`;
-      ctx.fillRect(0, y, 256, 2 + Math.random() * 4);
-    }
-    for (let i = 0; i < 900; i++) {
-      const x = Math.random() * 256;
-      const y = Math.random() * 256;
-      const v = 30 + Math.floor(Math.random() * 65);
-      ctx.fillStyle = `rgba(${v},${v - 2},${v - 5},0.45)`;
-      ctx.fillRect(x, y, 2, 2);
-    }
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    return tex;
-  }
-
-  private createPillarRoughnessTexture(): THREE.CanvasTexture {
-    if (typeof document === 'undefined') {
-      const data = new Uint8Array([220, 220, 220, 255]);
-      return new THREE.DataTexture(data, 1, 1) as unknown as THREE.CanvasTexture;
-    }
-    const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 128;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = 'rgb(218,218,218)';
-    ctx.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 500; i++) {
-      const x = Math.random() * 128;
-      const y = Math.random() * 128;
-      const v = 165 + Math.floor(Math.random() * 85);
-      ctx.fillStyle = `rgb(${v},${v},${v})`;
-      ctx.fillRect(x, y, 3, 3);
-    }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.NoColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    return tex;
+    loader.load(
+      getAssetUrl('assets/environment/distant_citadel.glb'),
+      (gltf) => {
+        const root = gltf.scene;
+        root.name = 'gothic_distant_citadel';
+        root.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+          }
+        });
+        this.group.add(root);
+      },
+      undefined,
+      (err) => {
+        console.warn('[Arena] Failed to load distant_citadel.glb:', err);
+      },
+    );
   }
 
   public getCollisionObstacles(): THREE.Object3D[] {
@@ -415,16 +352,27 @@ export class Arena {
     ctx.fillStyle = '#8080ff';
     ctx.fillRect(0, 0, 256, 256);
 
-    for (let i = 0; i < 1200; i++) {
+    // Fine procedural stone/ash micro-relief (no circular blotches)
+    for (let i = 0; i < 1600; i++) {
       const px = Math.random() * 256;
       const py = Math.random() * 256;
-      const nx = Math.floor(128 + (Math.random() - 0.5) * 40);
-      const ny = Math.floor(128 + (Math.random() - 0.5) * 40);
+      const nx = Math.floor(128 + (Math.random() - 0.5) * 44);
+      const ny = Math.floor(128 + (Math.random() - 0.5) * 44);
       ctx.fillStyle = `rgb(${nx},${ny},255)`;
       ctx.fillRect(px, py, 2, 2);
     }
+    for (let i = 0; i < 1200; i++) {
+      const px = Math.random() * 256;
+      const py = Math.random() * 256;
+      const nx = Math.floor(128 + (Math.random() - 0.5) * 28);
+      const ny = Math.floor(128 + (Math.random() - 0.5) * 28);
+      ctx.fillStyle = `rgb(${nx},${ny},255)`;
+      ctx.fillRect(px, py, 1, 1);
+    }
 
-    return new THREE.CanvasTexture(canvas);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.NoColorSpace;
+    return tex;
   }
 
   public dispose(): void {

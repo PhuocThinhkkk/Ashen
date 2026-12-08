@@ -82,7 +82,7 @@ export function createMoonBackdrop(moonLightPos: THREE.Vector3): THREE.Group {
   group.name = 'MoonSkyBackdrop';
 
   const dir = moonLightPos.clone().normalize();
-  const dist = 175;
+  const dist = 232;
   group.position.copy(dir).multiplyScalar(dist);
   group.lookAt(0, 0, 0);
 
@@ -143,10 +143,10 @@ export function createMoonBackdrop(moonLightPos: THREE.Vector3): THREE.Group {
  * with procedural multi-scale stars, FBM moonlit clouds, and wide atmospheric moon glow.
  */
 export function createNightSkyDome(moonPos: THREE.Vector3 = new THREE.Vector3(-28, 42, -145)): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(220, 32, 20);
+  const geo = new THREE.SphereGeometry(245, 32, 20);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
-      uHorizonColor: { value: new THREE.Color(0x101622) },
+      uHorizonColor: { value: new THREE.Color(0x0a0e16) },
       uMidSkyColor: { value: new THREE.Color(0x0a101d) },
       uZenithColor: { value: new THREE.Color(0x04060b) },
       uMoonDir: { value: moonPos.clone().normalize() },
@@ -348,4 +348,45 @@ export function applyDarkFantasyMaterialFixes(root: THREE.Object3D): void {
       mat.envMapIntensity = Math.max(mat.envMapIntensity ?? 1.0, 1.2);
     }
   });
+}
+
+/**
+ * Builds a lightweight radial-gradient contact shadow disc (`y = 0.015`, `depthWrite: false`)
+ * to anchor character boots to the arena floor from all 360° camera angles.
+ */
+export function createContactShadowMesh(radius: number, opacity: number): THREE.Mesh {
+  let tex: THREE.Texture;
+  if (typeof document !== 'undefined') {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    const cx = size / 2;
+    const grad = ctx.createRadialGradient(cx, cx, 0, cx, cx, cx);
+    grad.addColorStop(0.0, 'rgba(4, 5, 8, 1.0)');
+    grad.addColorStop(0.45, 'rgba(4, 5, 8, 0.72)');
+    grad.addColorStop(0.78, 'rgba(4, 5, 8, 0.22)');
+    grad.addColorStop(1.0, 'rgba(4, 5, 8, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+  } else {
+    tex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  }
+
+  const geo = new THREE.PlaneGeometry(radius * 2, radius * 2);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'ContactShadow';
+  mesh.position.y = 0.015;
+  mesh.renderOrder = 1;
+  return mesh;
 }
