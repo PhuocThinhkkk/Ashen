@@ -85,17 +85,43 @@ export class Arena {
     this.floorRoughness.repeat.set(9, 9);
 
     // Circular high-altitude floating stone platform at y = 0 (exposes cliff drop-off beyond r = 21.55m)
-    const floorGeo = new THREE.CircleGeometry(this.radius + 0.55, 64);
+    // Radial segments allow subtle world-space ash/soot vertex-color weathering to break up tiling
+    const floorRadius = this.radius + 0.55;
+    const floorGeo = new THREE.RingGeometry(0.001, floorRadius, 64, 14);
     floorGeo.rotateX(-Math.PI / 2);
 
+    const posAttr = floorGeo.attributes.position as THREE.BufferAttribute;
+    const uvAttr = floorGeo.attributes.uv as THREE.BufferAttribute;
+    const colors = new Float32Array(posAttr.count * 3);
+    const invDiam = 1.0 / (floorRadius * 2.0);
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = posAttr.getX(i);
+      const z = posAttr.getZ(i);
+      // Planar XZ UVs for distortion-free 9x9 flagstone tiling
+      uvAttr.setXY(i, x * invDiam + 0.5, z * invDiam + 0.5);
+
+      const r = Math.sqrt(x * x + z * z);
+      const ang = Math.atan2(z, x);
+      const wallSoot = THREE.MathUtils.smoothstep(r, 15.5, floorRadius);
+      const noise =
+        0.06 * Math.sin(ang * 3.0 + r * 0.35) * Math.cos(ang * 5.0 - r * 0.22) +
+        0.04 * Math.cos(ang * 7.0 + r * 0.18);
+      const shade = THREE.MathUtils.clamp(0.95 - wallSoot * 0.28 + noise, 0.58, 1.02);
+      colors[i * 3] = shade * 0.96;
+      colors[i * 3 + 1] = shade * 0.98;
+      colors[i * 3 + 2] = shade * 1.02;
+    }
+    floorGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x5c6678,
-      roughness: 0.92,
-      metalness: 0.04,
-      envMapIntensity: 0.25,
+      color: 0xb8c0cc,
+      roughness: 0.94,
+      metalness: 0.02,
+      envMapIntensity: 0.08,
+      vertexColors: true,
       map: this.floorTexture,
       normalMap: this.floorNormal,
-      normalScale: new THREE.Vector2(0.65, 0.65),
+      normalScale: new THREE.Vector2(0.36, 0.36),
       roughnessMap: this.floorRoughness,
     });
 
@@ -104,28 +130,6 @@ export class Arena {
     floor.receiveShadow = true;
     this.floorMesh = floor;
     this.group.add(floor);
-
-    // Structured Gothic Courtyard Inlays (central medallion, mid ring, and outer stone curb)
-    const inlayMat = new THREE.MeshStandardMaterial({
-      color: 0x20242d,
-      roughness: 0.88,
-      metalness: 0.08,
-      envMapIntensity: 0.24,
-    });
-    const ringSpecs: [number, number, number][] = [
-      [2.1, 2.55, 0.006],
-      [5.1, 5.65, 0.006],
-      [13.4, 14.0, 0.006],
-      [20.25, 21.25, 0.014],
-    ];
-    for (const [rIn, rOut, yPos] of ringSpecs) {
-      const rGeo = new THREE.RingGeometry(rIn, rOut, 64);
-      rGeo.rotateX(-Math.PI / 2);
-      const rMesh = new THREE.Mesh(rGeo, inlayMat);
-      rMesh.position.y = yPos;
-      rMesh.receiveShadow = true;
-      this.group.add(rMesh);
-    }
 
     // Invisible perimeter cylinder wall for raycast obstacle/boundary collision detection
     const wallGeo = new THREE.CylinderGeometry(this.radius, this.radius, 12, 64, 1, true);
@@ -159,6 +163,35 @@ export class Arena {
       undefined,
       (err) => {
         console.warn('[Arena] Failed to load arena_perimeter.glb:', err);
+      },
+    );
+
+    loader.load(
+      getAssetUrl('assets/environment/arena_floor_trim.glb'),
+      (gltf) => {
+        const root = gltf.scene;
+        root.name = 'gothic_arena_floor_trim';
+        root.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            const isRubble = obj.name.toLowerCase().includes('rubble');
+            obj.castShadow = isRubble;
+            obj.receiveShadow = true;
+            if (obj.material instanceof THREE.MeshStandardMaterial) {
+              obj.material.envMapIntensity = 0.08;
+              obj.material.metalness = 0.02;
+              obj.material.roughness = 0.92;
+              if (!isRubble && obj.material.roughnessMap) {
+                obj.material.roughnessMap = null;
+                obj.material.needsUpdate = true;
+              }
+            }
+          }
+        });
+        this.group.add(root);
+      },
+      undefined,
+      (err) => {
+        console.warn('[Arena] Failed to load arena_floor_trim.glb:', err);
       },
     );
 
