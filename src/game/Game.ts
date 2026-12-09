@@ -582,7 +582,7 @@ export class Game {
     this.scene.add(hemiLight);
 
     this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.85);
-    this.moonLight.position.set(-10, 62, -126);
+    this.moonLight.position.set(-10, 50, -126);
     this.moonLight.castShadow = true;
     this.moonLight.shadow.mapSize.set(2048, 2048);
     this.moonLight.shadow.bias = -0.0002;

@@ -191,7 +191,21 @@ export class Arena {
         const floorMat = this.floorMesh.material;
         if (floorMat instanceof THREE.MeshStandardMaterial && this.lightMapTex && geo.attributes.uv1) {
           floorMat.lightMap = this.lightMapTex;
-          floorMat.lightMapIntensity = 1.85;
+          floorMat.lightMapIntensity = 0.95;
+          floorMat.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              '#include <lights_fragment_maps>',
+              `#include <lights_fragment_maps>
+               #ifdef USE_LIGHTMAP
+                 float lmLuma = dot(lightMapTexel.rgb, vec3(0.299, 0.587, 0.114));
+                 float bakedSunVis = smoothstep(0.16, 0.42, lmLuma);
+                 reflectedLight.directDiffuse *= mix(0.06, 1.0, bakedSunVis);
+                 reflectedLight.directSpecular *= mix(0.06, 1.0, bakedSunVis);
+                 irradiance *= mix(0.48, 1.0, bakedSunVis);
+               #endif`
+            );
+          };
+          floorMat.customProgramCacheKey = () => 'arena-floor-lightmap-shadow-v3';
           floorMat.needsUpdate = true;
         }
       },
@@ -282,7 +296,21 @@ export class Arena {
               }
               if (this.lightMapTex && obj.geometry.attributes.uv1) {
                 obj.material.lightMap = this.lightMapTex;
-                obj.material.lightMapIntensity = 1.15;
+                obj.material.lightMapIntensity = 0.85;
+                obj.material.onBeforeCompile = (shader) => {
+                  shader.fragmentShader = shader.fragmentShader.replace(
+                    '#include <lights_fragment_maps>',
+                    `#include <lights_fragment_maps>
+                     #ifdef USE_LIGHTMAP
+                       float lmLuma = dot(lightMapTexel.rgb, vec3(0.299, 0.587, 0.114));
+                       float bakedSunVis = smoothstep(0.16, 0.42, lmLuma);
+                       reflectedLight.directDiffuse *= mix(0.06, 1.0, bakedSunVis);
+                       reflectedLight.directSpecular *= mix(0.06, 1.0, bakedSunVis);
+                       irradiance *= mix(0.48, 1.0, bakedSunVis);
+                     #endif`
+                  );
+                };
+                obj.material.customProgramCacheKey = () => 'arena-trim-lightmap-shadow-v3';
               }
               obj.material.needsUpdate = true;
             }
