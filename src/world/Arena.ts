@@ -45,6 +45,7 @@ export class Arena {
   private floorTexture?: THREE.Texture;
   private floorNormal?: THREE.Texture;
   private floorRoughness?: THREE.Texture;
+  private lightMapTex?: THREE.Texture;
   private pillarTexture?: THREE.CanvasTexture;
   private pillarRoughness?: THREE.CanvasTexture;
 
@@ -66,6 +67,10 @@ export class Arena {
       this.floorNormal.colorSpace = THREE.NoColorSpace;
       this.floorRoughness = texLoader.load(getAssetUrl('assets/environment/textures/floor_roughness.jpg'));
       this.floorRoughness.colorSpace = THREE.NoColorSpace;
+      this.lightMapTex = texLoader.load(getAssetUrl('assets/environment/textures/arena_lightmap.jpg'));
+      this.lightMapTex.colorSpace = THREE.SRGBColorSpace;
+      this.lightMapTex.flipY = false;
+      this.lightMapTex.channel = 1;
     } else {
       this.floorTexture = this.createPlainTexture();
       this.floorNormal = this.createPlainNormal();
@@ -114,7 +119,7 @@ export class Arena {
     floorGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0xb8c0cc,
+      color: 0x8e97a8,
       roughness: 0.94,
       metalness: 0.02,
       envMapIntensity: 0.08,
@@ -143,21 +148,113 @@ export class Arena {
     this.group.add(this.wallMesh);
   }
 
+  private applyFloorWeatheringColors(geo: THREE.BufferGeometry, floorRadius: number): void {
+    const posAttr = geo.attributes.position as THREE.BufferAttribute;
+    const colors = new Float32Array(posAttr.count * 3);
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = posAttr.getX(i);
+      const z = posAttr.getZ(i);
+      const r = Math.sqrt(x * x + z * z);
+      const ang = Math.atan2(z, x);
+      const wallSoot = THREE.MathUtils.smoothstep(r, 15.5, floorRadius);
+      const noise =
+        0.06 * Math.sin(ang * 3.0 + r * 0.35) * Math.cos(ang * 5.0 - r * 0.22) +
+        0.04 * Math.cos(ang * 7.0 + r * 0.18);
+      const shade = THREE.MathUtils.clamp(0.95 - wallSoot * 0.28 + noise, 0.58, 1.02);
+      colors[i * 3] = shade * 0.96;
+      colors[i * 3 + 1] = shade * 0.98;
+      colors[i * 3 + 2] = shade * 1.02;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+
   private loadGothicEnvironment(): void {
     if (typeof window === 'undefined') return;
     const loader = new GLTFLoader();
+
+    loader.load(
+      getAssetUrl('assets/environment/arena_floor.glb'),
+      (gltf) => {
+        let floorGeo: THREE.BufferGeometry | null = null;
+        gltf.scene.traverse((obj) => {
+          if (!floorGeo && obj instanceof THREE.Mesh && obj.geometry) {
+            floorGeo = obj.geometry;
+          }
+        });
+        if (!floorGeo) return;
+        const geo = floorGeo as THREE.BufferGeometry;
+        this.applyFloorWeatheringColors(geo, this.radius + 0.55);
+        const oldGeo = this.floorMesh.geometry;
+        this.floorMesh.geometry = geo;
+        oldGeo.dispose();
+
+        const floorMat = this.floorMesh.material;
+        if (floorMat instanceof THREE.MeshStandardMaterial && this.lightMapTex && geo.attributes.uv1) {
+          floorMat.lightMap = this.lightMapTex;
+          floorMat.lightMapIntensity = 1.85;
+          floorMat.needsUpdate = true;
+        }
+      },
+      undefined,
+      (err) => {
+        console.warn('[Arena] Failed to load arena_floor.glb:', err);
+      },
+    );
 
     loader.load(
       getAssetUrl('assets/environment/arena_perimeter.glb'),
       (gltf) => {
         const root = gltf.scene;
         root.name = 'gothic_arena_perimeter';
+        const basaltFallback = new THREE.MeshStandardMaterial({
+          name: 'Perimeter_Basalt_Fallback',
+          color: new THREE.Color(0x1a202c),
+          roughness: 0.94,
+          metalness: 0.0,
+          envMapIntensity: 0.05,
+        });
         root.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
-            obj.castShadow = true;
-            obj.receiveShadow = true;
+            const n = obj.name.toLowerCase();
+            const mat = obj.material as THREE.MeshStandardMaterial;
+            const mName = mat?.name?.toLowerCase() || '';
+            const isEmber = n.includes('ember') || mName.includes('ember');
+            const isIron = n.includes('iron') || n.includes('portcullis') || mName.includes('iron');
+            const isCliff = n.includes('cliff') || n.includes('crag');
+            // Static perimeter shadows are baked into arena_lightmap.jpg (uv1), freeing moonLight strictly for player & boss
+            obj.castShadow = false;
+            obj.receiveShadow = !isEmber;
+            if (isEmber) {
+              obj.material = new THREE.MeshBasicMaterial({
+                name: 'Brazier_Ember_Live',
+                color: new THREE.Color(0.96, 0.42, 0.12),
+                toneMapped: true,
+              });
+            } else if (!mat || (!mat.map && !isIron)) {
+              obj.material = basaltFallback;
+            } else if (mat instanceof THREE.MeshStandardMaterial) {
+              mat.envMapIntensity = 0.22;
+              mat.roughness = isIron ? 0.55 : 0.88;
+              if (!isIron && !isCliff && !n.includes('rubble')) {
+                mat.color.setHex(0xb8c3d8);
+              } else if (isCliff || n.includes('rubble')) {
+                mat.color.setHex(0x8e9ab0);
+              }
+              if (this.lightMapTex && obj.geometry.attributes.uv1) {
+                mat.lightMap = this.lightMapTex;
+                mat.lightMapIntensity = 1.05;
+                mat.needsUpdate = true;
+              }
+            }
           }
         });
+        // Add 2 warm unshadowed ember pool lights for the north gatehouse braziers (62 deg, 118 deg)
+        for (const side of [-1, 1]) {
+          const brazierLight = new THREE.PointLight(0xff7824, 6.2, 15.0, 1.8);
+          brazierLight.position.set(side * 9.44, 1.65, -17.75);
+          brazierLight.castShadow = false;
+          root.add(brazierLight);
+        }
         this.group.add(root);
       },
       undefined,
@@ -174,7 +271,7 @@ export class Arena {
         root.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
             const isRubble = obj.name.toLowerCase().includes('rubble');
-            obj.castShadow = isRubble;
+            obj.castShadow = false;
             obj.receiveShadow = true;
             if (obj.material instanceof THREE.MeshStandardMaterial) {
               obj.material.envMapIntensity = 0.08;
@@ -182,8 +279,12 @@ export class Arena {
               obj.material.roughness = 0.92;
               if (!isRubble && obj.material.roughnessMap) {
                 obj.material.roughnessMap = null;
-                obj.material.needsUpdate = true;
               }
+              if (this.lightMapTex && obj.geometry.attributes.uv1) {
+                obj.material.lightMap = this.lightMapTex;
+                obj.material.lightMapIntensity = 1.15;
+              }
+              obj.material.needsUpdate = true;
             }
           }
         });
@@ -200,10 +301,36 @@ export class Arena {
       (gltf) => {
         const root = gltf.scene;
         root.name = 'gothic_midground_ruins';
+        const basaltFallback = new THREE.MeshStandardMaterial({
+          name: 'Midground_Dark_Basalt',
+          color: new THREE.Color(0x0b0f17),
+          roughness: 0.96,
+          metalness: 0.0,
+          envMapIntensity: 0.04,
+        });
         root.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
             obj.castShadow = false;
             obj.receiveShadow = false;
+            const mat = obj.material as THREE.MeshStandardMaterial;
+            const n = obj.name.toLowerCase();
+            if (!mat || !mat.map) {
+              obj.material = basaltFallback;
+            } else if (
+              n.includes('terrace') ||
+              n.includes('ridge') ||
+              n.includes('boulder') ||
+              n.includes('crag') ||
+              n.includes('shard')
+            ) {
+              mat.color.setHex(0x68748a);
+              mat.envMapIntensity = 0.06;
+              mat.roughness = 0.94;
+            } else {
+              mat.color.setHex(0x6b7588);
+              mat.envMapIntensity = 0.06;
+              mat.roughness = 0.92;
+            }
           }
         });
         this.group.add(root);
@@ -219,10 +346,27 @@ export class Arena {
       (gltf) => {
         const root = gltf.scene;
         root.name = 'gothic_distant_citadel';
+        root.scale.setScalar(0.68);
+        root.position.set(0, -0.8, -30);
         root.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
             obj.castShadow = false;
             obj.receiveShadow = false;
+            const mat = obj.material as THREE.MeshStandardMaterial & THREE.MeshBasicMaterial;
+            if (
+              obj.name.toLowerCase().includes('glass') ||
+              obj.name.toLowerCase().includes('window') ||
+              (mat && mat.name && mat.name.includes('Window_Ember')) ||
+              (mat && mat.emissive && mat.emissive.r > 0.1)
+            ) {
+              obj.material = new THREE.MeshBasicMaterial({
+                name: 'Citadel_Window_Ember_Live',
+                color: new THREE.Color(0.95, 0.48, 0.14),
+                side: THREE.DoubleSide,
+                fog: true,
+                toneMapped: true,
+              });
+            }
           }
         });
         this.group.add(root);
@@ -412,6 +556,7 @@ export class Arena {
     if (this.floorTexture) this.floorTexture.dispose();
     if (this.floorNormal) this.floorNormal.dispose();
     if (this.floorRoughness) this.floorRoughness.dispose();
+    if (this.lightMapTex) this.lightMapTex.dispose();
     if (this.pillarTexture) this.pillarTexture.dispose();
     if (this.pillarRoughness) this.pillarRoughness.dispose();
     this.particleSystem.geometry.dispose();

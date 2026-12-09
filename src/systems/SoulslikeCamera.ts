@@ -45,7 +45,7 @@ const ARENA_CAMERA_EDGE_MARGIN = 1.2;
 
 export class SoulslikeCamera {
   public yaw = 0;
-  public pitch = 0.26; // ~15 degrees down
+  public pitch = 0.02; // ~1.1 degrees down framing huge close citadel + full spire tip & half-occluded moon
   public distance = DEFAULT_CONFIG.defaultDistance;
   private freeDistance = DEFAULT_CONFIG.defaultDistance;
 
@@ -65,9 +65,9 @@ export class SoulslikeCamera {
     public readonly camera: THREE.PerspectiveCamera,
     private readonly config: CameraConfig = DEFAULT_CONFIG,
   ) {
-    this.camera.fov = 48;
+    this.camera.fov = 60;
     this.camera.near = 0.1;
-    this.camera.far = 300;
+    this.camera.far = 520;
     this.camera.updateProjectionMatrix();
   }
 
@@ -81,7 +81,7 @@ export class SoulslikeCamera {
     this.lockedTarget = null;
     this.shakeIntensity = 0;
     this.yaw = 0;
-    this.pitch = 0.26;
+    this.pitch = 0.02;
     this.freeDistance = this.config.defaultDistance;
     this.distance = this.config.defaultDistance;
   }

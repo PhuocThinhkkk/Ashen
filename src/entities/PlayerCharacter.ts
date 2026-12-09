@@ -25,7 +25,7 @@ import { PlayerCombat } from './player/PlayerCombat';
 import { PlayerLocomotion } from './player/PlayerLocomotion';
 import { PlayerDualLayerAnimator } from './player/PlayerDualLayerAnimator';
 import { CloakTrackController } from '../utils/CloakTrackController';
-import { applyDarkFantasyMaterialFixes } from '../utils/DarkEnvironment';
+import { applyDarkFantasyMaterialFixes, createContactShadowMesh } from '../utils/DarkEnvironment';
 import { disposeObject3D } from '../utils/dispose';
 
 const _playerHitboxScratch = new THREE.Vector3();
@@ -189,6 +189,7 @@ export class PlayerCharacter {
   public audioSystem: AudioSystem | null = null;
   private readonly loader = new GLTFLoader();
   public modelScene: THREE.Group | null = null;
+  private contactShadow: THREE.Mesh | null = null;
   private readonly cloakController = new CloakTrackController();
 
   public setCloakAnimationEnabled(enabled: boolean): void {
@@ -368,6 +369,10 @@ export class PlayerCharacter {
     this.animator.initAnimations(this.mixer, gltf.animations, this.kinematicController);
 
     this.group.add(this.modelScene);
+    if (!this.contactShadow) {
+      this.contactShadow = createContactShadowMesh(0.78, 0.48);
+      this.group.add(this.contactShadow);
+    }
     this.currentModelId = resolvedId;
     this.isLoaded = true;
 
@@ -659,6 +664,9 @@ export class PlayerCharacter {
     // Executed AFTER mixer.update and movement/facing updates so world transforms match pose & position
     this.updateSpinePitchTilt(delta, lockedTargetPos);
     this.modelScene?.updateMatrixWorld(true);
+    if (this.contactShadow) {
+      this.contactShadow.position.y = 0.015 - this.group.position.y;
+    }
     this.cloakController.apply(delta, this.group.position, this.group.rotation.y);
 
     if (this.kinematicController) {
@@ -802,9 +810,9 @@ export class PlayerCharacter {
     this.currentActionName = '';
     this.isUpperBodyOverride = false;
 
-    // 3. Play Idle via playFullBodyAction
-    this.playFullBodyAction('idle', 0.05);
-    this.mixer?.update(0);
+    // 3. Play Idle immediately with 0 fade so reset() never freezes in T-pose on first frame
+    this.playFullBodyAction('idle', 0.0);
+    this.mixer?.update(0.016);
 
     // 4. Coordinates, rotation & physics reset
     this.group.position.copy(spawnPos);

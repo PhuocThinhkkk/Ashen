@@ -29,7 +29,7 @@ import {
 } from './boss/combat/BossCombatSignals';
 import { BossLocomotionAnimator, type BossLocomotionWeights } from './boss/animation/BossLocomotionAnimator';
 import { CloakTrackController } from '../utils/CloakTrackController';
-import { applyDarkFantasyMaterialFixes } from '../utils/DarkEnvironment';
+import { applyDarkFantasyMaterialFixes, createContactShadowMesh } from '../utils/DarkEnvironment';
 import { BossUpperLowerBodyController } from './boss/animation/BossUpperLowerBodyController';
 import { BossActionRunner } from './boss/actions/BossActionRunner';
 import { BossTwoHandIK } from './boss/BossTwoHandIK';
@@ -57,6 +57,7 @@ export type { BossDodgeDirection } from '../config/boss/actions/types';
 export class BossCharacter {
   public readonly group = new THREE.Group();
   public readonly radius = 1.1;
+  private contactShadow: THREE.Mesh | null = null;
 
   public get position(): THREE.Vector3 {
     return this.group.position;
@@ -498,6 +499,10 @@ export class BossCharacter {
     );
 
     this.group.add(this.modelScene);
+    if (!this.contactShadow) {
+      this.contactShadow = createContactShadowMesh(1.45, 0.52);
+      this.group.add(this.contactShadow);
+    }
     this.currentModelId = resolvedId;
     this.isLoaded = true;
   }
@@ -704,6 +709,9 @@ export class BossCharacter {
       this.modelScene.updateMatrixWorld(true);
     } else if (this.handBone) {
       this.handBone.updateMatrixWorld(true);
+    }
+    if (this.contactShadow) {
+      this.contactShadow.position.y = 0.015 - this.group.position.y;
     }
     this.cloakController.apply(delta, this.group.position, this.group.rotation.y);
     if (this.handBone) {

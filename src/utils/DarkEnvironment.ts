@@ -82,7 +82,7 @@ export function createMoonBackdrop(moonLightPos: THREE.Vector3): THREE.Group {
   group.name = 'MoonSkyBackdrop';
 
   const dir = moonLightPos.clone().normalize();
-  const dist = 232;
+  const dist = 380;
   group.position.copy(dir).multiplyScalar(dist);
   group.lookAt(0, 0, 0);
 
@@ -90,8 +90,8 @@ export function createMoonBackdrop(moonLightPos: THREE.Vector3): THREE.Group {
   const moonTex = texLoader.load(getAssetUrl('assets/textures/moon.png'));
   moonTex.colorSpace = THREE.SRGBColorSpace;
 
-  // 1. Crisp lunar disc
-  const discGeo = new THREE.PlaneGeometry(24, 24);
+  // 1. Crisp lunar disc matching Blender Preview_Moon_Disc at 380m
+  const discGeo = new THREE.PlaneGeometry(42, 42);
   const discMat = new THREE.MeshBasicMaterial({
     map: moonTex,
     color: new THREE.Color().setRGB(1.45, 1.6, 1.95),
@@ -105,7 +105,7 @@ export function createMoonBackdrop(moonLightPos: THREE.Vector3): THREE.Group {
   group.add(disc);
 
   // 2. Soft atmospheric moonlight halo behind the disc
-  const haloGeo = new THREE.PlaneGeometry(76, 76);
+  const haloGeo = new THREE.PlaneGeometry(126, 126);
   const haloMat = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(0x7ca2dc) },
@@ -142,13 +142,13 @@ export function createMoonBackdrop(moonLightPos: THREE.Vector3): THREE.Group {
  * Builds a lightweight procedural night-sky gradient dome (`fog: false`, `depthWrite: false`)
  * with procedural multi-scale stars, FBM moonlit clouds, and wide atmospheric moon glow.
  */
-export function createNightSkyDome(moonPos: THREE.Vector3 = new THREE.Vector3(-28, 42, -145)): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(245, 32, 20);
+export function createNightSkyDome(moonPos: THREE.Vector3 = new THREE.Vector3(-16, 134, -380)): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(450, 32, 20);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
-      uHorizonColor: { value: new THREE.Color(0x0a0e16) },
-      uMidSkyColor: { value: new THREE.Color(0x0a101d) },
-      uZenithColor: { value: new THREE.Color(0x04060b) },
+      uHorizonColor: { value: new THREE.Color(0x141d2e) },
+      uMidSkyColor: { value: new THREE.Color(0x0c1424) },
+      uZenithColor: { value: new THREE.Color(0x050810) },
       uMoonDir: { value: moonPos.clone().normalize() },
     },
     vertexShader: /* glsl */ `

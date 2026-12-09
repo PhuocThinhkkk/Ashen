@@ -571,29 +571,29 @@ export class Game {
   }
 
   private buildScene(): void {
-    // 1. Atmosphere & Fog (Dark Gothic Night — horizon matched to NightSkyDome)
-    const moonDirPos = new THREE.Vector3(-28, 12, -145);
-    this.scene.background = new THREE.Color(0x0a0e16);
-    this.scene.fog = new THREE.FogExp2(0x0a0e16, 0.0062);
+    // 1. Atmosphere & Fog (Dark Gothic Night — horizon matched to NightSkyDome & MoonLightAnchor)
+    const moonDirPos = new THREE.Vector3(-16, 134, -380);
+    this.scene.background = new THREE.Color(0x141d2e);
+    this.scene.fog = new THREE.FogExp2(0x141d2e, 0.0022);
     this.scene.add(createNightSkyDome(moonDirPos));
 
     // 2. Three-Point Dark-Fantasy Lighting (Moon-aligned Key + Horizontal Ember Rim + Deep Shadows)
-    const hemiLight = new THREE.HemisphereLight(0x4b6388, 0x1a1512, 0.22);
+    const hemiLight = new THREE.HemisphereLight(0x526b92, 0x1a1512, 0.32);
     this.scene.add(hemiLight);
 
     this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.85);
-    this.moonLight.position.set(-24, 54, -124);
+    this.moonLight.position.set(-10, 62, -126);
     this.moonLight.castShadow = true;
     this.moonLight.shadow.mapSize.set(2048, 2048);
     this.moonLight.shadow.bias = -0.0002;
     this.moonLight.shadow.normalBias = 0.024;
     this.moonLight.shadow.radius = 1.6;
-    this.moonLight.shadow.camera.near = 105;
-    this.moonLight.shadow.camera.far = 170;
-    this.moonLight.shadow.camera.left = -27;
-    this.moonLight.shadow.camera.right = 27;
-    this.moonLight.shadow.camera.top = 27;
-    this.moonLight.shadow.camera.bottom = -27;
+    this.moonLight.shadow.camera.near = 85;
+    this.moonLight.shadow.camera.far = 195;
+    this.moonLight.shadow.camera.left = -36;
+    this.moonLight.shadow.camera.right = 36;
+    this.moonLight.shadow.camera.top = 36;
+    this.moonLight.shadow.camera.bottom = -36;
     this.scene.add(this.moonLight);
 
     // Distant Moon disc + atmospheric halo positioned in upper sky behind Malakhor
