@@ -139,6 +139,9 @@ export class SettingsManager {
 
   public updateGraphics(partial: Partial<GraphicsSettings>): void {
     Object.assign(this.data.graphics, partial);
+    if (!('exposure' in partial && Object.keys(partial).length === 1)) {
+      this.data.vfx.preset = 'custom';
+    }
     this.notify();
   }
 
@@ -170,6 +173,7 @@ export class SettingsManager {
       this.data.graphics.environmentLighting = true;
       this.data.graphics.moonSky = true;
       this.data.graphics.cloakAnimation = true;
+      this.data.graphics.bloom = true;
     } else if (preset === 'balanced') {
       this.data.vfx = {
         slashArcs: true,
@@ -188,6 +192,7 @@ export class SettingsManager {
       this.data.graphics.environmentLighting = true;
       this.data.graphics.moonSky = true;
       this.data.graphics.cloakAnimation = true;
+      this.data.graphics.bloom = true;
     } else if (preset === 'performance') {
       this.data.vfx = {
         slashArcs: false,
@@ -206,6 +211,7 @@ export class SettingsManager {
       this.data.graphics.environmentLighting = false;
       this.data.graphics.moonSky = false;
       this.data.graphics.cloakAnimation = false;
+      this.data.graphics.bloom = false;
     } else {
       this.data.vfx.preset = 'custom';
     }

@@ -1,7 +1,6 @@
 import { SettingsManager } from '../systems/SettingsManager';
 import { PerformanceProfiler } from '../systems/PerformanceProfiler';
 import type { ModelOption, UnifiedSettingsModalConfig, SettingsTabId, TabRenderContext } from './settings/types';
-import { renderVfxTab } from './settings/VfxTab';
 import { renderPerformanceTab, updateTelemetryValues } from './settings/PerformanceTab';
 import { renderGraphicsTab } from './settings/GraphicsTab';
 import { renderModelsTab } from './settings/ModelsTab';
@@ -23,7 +22,7 @@ const ICONS = {
 export class UnifiedSettingsModal {
   private container: HTMLElement;
   private isOpen = false;
-  private activeTab: SettingsTabId = 'vfx';
+  private activeTab: SettingsTabId = 'graphics';
   private config: UnifiedSettingsModalConfig;
   private settingsManager = SettingsManager.getInstance();
   private profiler = PerformanceProfiler.getInstance();
@@ -47,8 +46,10 @@ export class UnifiedSettingsModal {
     if (!this.triggerBtn) {
       this.triggerBtn = document.createElement('button');
       this.triggerBtn.id = 'game-settings-btn';
-      this.triggerBtn.className = 'unified-settings-btn';
-      this.triggerBtn.innerHTML = `${ICONS.GEAR} <span>SETTINGS</span>`;
+      this.triggerBtn.className = 'unified-settings-btn icon-only';
+      this.triggerBtn.setAttribute('aria-label', 'Settings');
+      this.triggerBtn.setAttribute('title', 'Settings');
+      this.triggerBtn.innerHTML = ICONS.GEAR;
       this.container.appendChild(this.triggerBtn);
     }
 
@@ -77,14 +78,13 @@ export class UnifiedSettingsModal {
         <div class="settings-modal-body">
           <aside class="settings-sidebar">
             <nav class="settings-tabs" role="tablist" aria-label="Settings Categories">
-              <button class="settings-tab-btn" data-tab="vfx"><span class="tab-num">I</span> VFX CONFIG</button>
+              <button class="settings-tab-btn" data-tab="graphics"><span class="tab-num">I</span> GRAPHICS &amp; VFX</button>
               <button class="settings-tab-btn" data-tab="performance"><span class="tab-num">II</span> DIAGNOSTICS</button>
-              <button class="settings-tab-btn" data-tab="graphics"><span class="tab-num">III</span> GRAPHICS</button>
-              <button class="settings-tab-btn" data-tab="models"><span class="tab-num">IV</span> COMBATANTS</button>
-              <button class="settings-tab-btn" data-tab="gameplay"><span class="tab-num">V</span> KINEMATICS</button>
-              <button class="settings-tab-btn" data-tab="general"><span class="tab-num">VI</span> SYSTEM</button>
-              <button class="settings-tab-btn" data-tab="multiplayer"><span class="tab-num">VII</span> ONLINE DUEL</button>
-              <button class="settings-tab-btn" data-tab="audio"><span class="tab-num">VIII</span> AUDIO</button>
+              <button class="settings-tab-btn" data-tab="models"><span class="tab-num">III</span> COMBATANTS</button>
+              <button class="settings-tab-btn" data-tab="gameplay"><span class="tab-num">IV</span> KINEMATICS</button>
+              <button class="settings-tab-btn" data-tab="general"><span class="tab-num">V</span> SYSTEM</button>
+              <button class="settings-tab-btn" data-tab="multiplayer"><span class="tab-num">VI</span> ONLINE DUEL</button>
+              <button class="settings-tab-btn" data-tab="audio"><span class="tab-num">VII</span> AUDIO</button>
             </nav>
           </aside>
 
@@ -184,9 +184,6 @@ export class UnifiedSettingsModal {
     });
 
     switch (this.activeTab) {
-      case 'vfx':
-        renderVfxTab(ctx);
-        break;
       case 'performance':
         renderPerformanceTab(ctx);
         break;
