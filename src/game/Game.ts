@@ -179,6 +179,10 @@ export class Game {
       onOpenCharacterSelect: () => {
         this.openCharacterSelection();
       },
+      onToggleFullscreen: async () => {
+        await this.mobileDeviceController.toggleFullscreen();
+      },
+      isFullscreen: () => this.mobileDeviceController.isFullscreen(),
     });
 
     this.characterSelectionModal = new CharacterSelectionModal({
@@ -394,7 +398,7 @@ export class Game {
         this.cachedDarkEnvMap = createDarkFantasyEnvMap(this.renderer);
       }
       this.scene.environment = this.cachedDarkEnvMap;
-      this.scene.environmentIntensity = 1.25;
+      this.scene.environmentIntensity = 0.75;
     } else {
       this.scene.environment = null;
     }
@@ -573,27 +577,27 @@ export class Game {
   private buildScene(): void {
     // 1. Atmosphere & Fog (Dark Gothic Night — horizon matched to NightSkyDome & MoonLightAnchor)
     const moonDirPos = new THREE.Vector3(-16, 134, -380);
-    this.scene.background = new THREE.Color(0x141d2e);
-    this.scene.fog = new THREE.FogExp2(0x141d2e, 0.0022);
+    this.scene.background = new THREE.Color(0x0b101b);
+    this.scene.fog = new THREE.FogExp2(0x0b101b, 0.0022);
     this.scene.add(createNightSkyDome(moonDirPos));
 
     // 2. Three-Point Dark-Fantasy Lighting (Moon-aligned Key + Horizontal Ember Rim + Deep Shadows)
-    const hemiLight = new THREE.HemisphereLight(0x526b92, 0x1a1512, 0.32);
+    const hemiLight = new THREE.HemisphereLight(0x4a6288, 0x100d0b, 0.22);
     this.scene.add(hemiLight);
 
-    this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.85);
-    this.moonLight.position.set(-10, 50, -126);
+    this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.55);
+    this.moonLight.position.set(-16, 86, -215);
     this.moonLight.castShadow = true;
     this.moonLight.shadow.mapSize.set(2048, 2048);
     this.moonLight.shadow.bias = -0.0002;
     this.moonLight.shadow.normalBias = 0.024;
-    this.moonLight.shadow.radius = 1.6;
-    this.moonLight.shadow.camera.near = 85;
-    this.moonLight.shadow.camera.far = 195;
-    this.moonLight.shadow.camera.left = -36;
-    this.moonLight.shadow.camera.right = 36;
-    this.moonLight.shadow.camera.top = 36;
-    this.moonLight.shadow.camera.bottom = -36;
+    this.moonLight.shadow.radius = 1.2;
+    this.moonLight.shadow.camera.near = 10;
+    this.moonLight.shadow.camera.far = 265;
+    this.moonLight.shadow.camera.left = -28;
+    this.moonLight.shadow.camera.right = 28;
+    this.moonLight.shadow.camera.top = 28;
+    this.moonLight.shadow.camera.bottom = -28;
     this.scene.add(this.moonLight);
 
     // Distant Moon disc + atmospheric halo positioned in upper sky behind Malakhor

@@ -119,7 +119,7 @@ export class Arena {
     floorGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x8e97a8,
+      color: 0x7c8699,
       roughness: 0.94,
       metalness: 0.02,
       envMapIntensity: 0.08,
@@ -189,23 +189,10 @@ export class Arena {
         oldGeo.dispose();
 
         const floorMat = this.floorMesh.material;
-        if (floorMat instanceof THREE.MeshStandardMaterial && this.lightMapTex && geo.attributes.uv1) {
-          floorMat.lightMap = this.lightMapTex;
-          floorMat.lightMapIntensity = 0.95;
-          floorMat.onBeforeCompile = (shader) => {
-            shader.fragmentShader = shader.fragmentShader.replace(
-              '#include <lights_fragment_maps>',
-              `#include <lights_fragment_maps>
-               #ifdef USE_LIGHTMAP
-                 float lmLuma = dot(lightMapTexel.rgb, vec3(0.299, 0.587, 0.114));
-                 float bakedSunVis = smoothstep(0.16, 0.42, lmLuma);
-                 reflectedLight.directDiffuse *= mix(0.06, 1.0, bakedSunVis);
-                 reflectedLight.directSpecular *= mix(0.06, 1.0, bakedSunVis);
-                 irradiance *= mix(0.48, 1.0, bakedSunVis);
-               #endif`
-            );
-          };
-          floorMat.customProgramCacheKey = () => 'arena-floor-lightmap-shadow-v3';
+        if (floorMat instanceof THREE.MeshStandardMaterial) {
+          floorMat.lightMap = null;
+          floorMat.onBeforeCompile = () => {};
+          floorMat.customProgramCacheKey = () => 'arena-floor-realtime-shadow';
           floorMat.needsUpdate = true;
         }
       },
@@ -235,8 +222,8 @@ export class Arena {
             const isEmber = n.includes('ember') || mName.includes('ember');
             const isIron = n.includes('iron') || n.includes('portcullis') || mName.includes('iron');
             const isCliff = n.includes('cliff') || n.includes('crag');
-            // Static perimeter shadows are baked into arena_lightmap.jpg (uv1), freeing moonLight strictly for player & boss
-            obj.castShadow = false;
+            // Real-time shadows enabled on static environment meshes
+            obj.castShadow = !isEmber;
             obj.receiveShadow = !isEmber;
             if (isEmber) {
               obj.material = new THREE.MeshBasicMaterial({
@@ -247,18 +234,15 @@ export class Arena {
             } else if (!mat || (!mat.map && !isIron)) {
               obj.material = basaltFallback;
             } else if (mat instanceof THREE.MeshStandardMaterial) {
-              mat.envMapIntensity = 0.22;
+              mat.envMapIntensity = 0.16;
               mat.roughness = isIron ? 0.55 : 0.88;
               if (!isIron && !isCliff && !n.includes('rubble')) {
-                mat.color.setHex(0xb8c3d8);
+                mat.color.setHex(0x9aa6ba);
               } else if (isCliff || n.includes('rubble')) {
-                mat.color.setHex(0x8e9ab0);
+                mat.color.setHex(0x768296);
               }
-              if (this.lightMapTex && obj.geometry.attributes.uv1) {
-                mat.lightMap = this.lightMapTex;
-                mat.lightMapIntensity = 1.05;
-                mat.needsUpdate = true;
-              }
+              mat.lightMap = null;
+              mat.needsUpdate = true;
             }
           }
         });
@@ -285,7 +269,7 @@ export class Arena {
         root.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
             const isRubble = obj.name.toLowerCase().includes('rubble');
-            obj.castShadow = false;
+            obj.castShadow = isRubble;
             obj.receiveShadow = true;
             if (obj.material instanceof THREE.MeshStandardMaterial) {
               obj.material.envMapIntensity = 0.08;
@@ -294,24 +278,9 @@ export class Arena {
               if (!isRubble && obj.material.roughnessMap) {
                 obj.material.roughnessMap = null;
               }
-              if (this.lightMapTex && obj.geometry.attributes.uv1) {
-                obj.material.lightMap = this.lightMapTex;
-                obj.material.lightMapIntensity = 0.85;
-                obj.material.onBeforeCompile = (shader) => {
-                  shader.fragmentShader = shader.fragmentShader.replace(
-                    '#include <lights_fragment_maps>',
-                    `#include <lights_fragment_maps>
-                     #ifdef USE_LIGHTMAP
-                       float lmLuma = dot(lightMapTexel.rgb, vec3(0.299, 0.587, 0.114));
-                       float bakedSunVis = smoothstep(0.16, 0.42, lmLuma);
-                       reflectedLight.directDiffuse *= mix(0.06, 1.0, bakedSunVis);
-                       reflectedLight.directSpecular *= mix(0.06, 1.0, bakedSunVis);
-                       irradiance *= mix(0.48, 1.0, bakedSunVis);
-                     #endif`
-                  );
-                };
-                obj.material.customProgramCacheKey = () => 'arena-trim-lightmap-shadow-v3';
-              }
+              obj.material.lightMap = null;
+              obj.material.onBeforeCompile = () => {};
+              obj.material.customProgramCacheKey = () => 'arena-trim-realtime-shadow';
               obj.material.needsUpdate = true;
             }
           }
@@ -338,8 +307,8 @@ export class Arena {
         });
         root.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
-            obj.castShadow = false;
-            obj.receiveShadow = false;
+            obj.castShadow = true;
+            obj.receiveShadow = true;
             const mat = obj.material as THREE.MeshStandardMaterial;
             const n = obj.name.toLowerCase();
             if (!mat || !mat.map) {
@@ -378,7 +347,7 @@ export class Arena {
         root.position.set(0, -0.8, -30);
         root.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
-            obj.castShadow = false;
+            obj.castShadow = true;
             obj.receiveShadow = false;
             const mat = obj.material as THREE.MeshStandardMaterial & THREE.MeshBasicMaterial;
             if (
