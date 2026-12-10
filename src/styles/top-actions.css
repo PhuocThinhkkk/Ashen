@@ -36,6 +36,13 @@
   touch-action: manipulation;
 }
 
+.top-action-btn.icon-only {
+  padding: 9px;
+  width: 40px;
+  height: 40px;
+  gap: 0;
+}
+
 .top-action-btn:hover,
 .unified-settings-trigger:hover,
 .unified-settings-btn:hover {
@@ -162,6 +169,13 @@
   cursor: pointer;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.8), 0 0 18px rgba(212, 175, 55, 0.35);
   touch-action: manipulation;
+}
+
+.top-action-btn.icon-only {
+  padding: 9px;
+  width: 40px;
+  height: 40px;
+  gap: 0;
 }
 
 .orientation-primary-btn:hover {
