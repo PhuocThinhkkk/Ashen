@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from '../../utils/ModelLoader';
 import { HitboxVisualDebugger } from '../../combat/HitboxVisualDebugger';
 import { getKinematicAction } from '../../combat/KinematicData';
 import { ModelLoader } from '../../utils/ModelLoader';
@@ -63,7 +63,7 @@ export class RawAnimationStage {
     DEFAULT_PLAYER_POTION_SOCKET,
   );
 
-  private readonly loader = new GLTFLoader();
+  private readonly loader = createGLTFLoader();
   private scene: THREE.Scene | null = null;
 
   public currentPlayerScene: THREE.Group | null = null;

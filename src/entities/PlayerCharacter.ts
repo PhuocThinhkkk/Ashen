@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   type AttackDefinition,
   type DodgeDefinition,
@@ -10,7 +9,7 @@ import { HitboxVisualDebugger } from '../combat/HitboxVisualDebugger';
 import type { CombatInputs } from '../core/types';
 import type { AudioSystem } from '../systems/AudioSystem';
 import type { VFXSystem } from '../systems/VFXSystem';
-import { ModelLoader } from '../utils/ModelLoader';
+import { ModelLoader, createGLTFLoader } from '../utils/ModelLoader';
 import { getAssetUrl } from '../utils/assetPath';
 import {
   DEFAULT_PLAYER_WEAPON_SOCKET,
@@ -187,7 +186,7 @@ export class PlayerCharacter {
   });
   public vfxSystem: VFXSystem | null = null;
   public audioSystem: AudioSystem | null = null;
-  private readonly loader = new GLTFLoader();
+  private readonly loader = createGLTFLoader();
   public modelScene: THREE.Group | null = null;
   private contactShadow: THREE.Mesh | null = null;
   private readonly cloakController = new CloakTrackController();

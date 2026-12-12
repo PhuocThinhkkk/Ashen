@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { SkinRegistry } from '../config/skins/SkinRegistry';
 import type { SkinEntry } from '../config/skins/SkinTypes';
 import { getAssetUrl } from './assetPath';
@@ -7,8 +8,17 @@ export { splitClipByBodyPart, isLowerBodyBone } from './AnimationSplitter';
 
 export type EntityType = 'player' | 'boss';
 
+const sharedDracoLoader = new DRACOLoader();
+sharedDracoLoader.setDecoderPath(getAssetUrl('draco/'));
+
+export function createGLTFLoader(): GLTFLoader {
+  const loader = new GLTFLoader();
+  loader.setDRACOLoader(sharedDracoLoader);
+  return loader;
+}
+
 export class ModelLoader {
-  private static readonly loader = new GLTFLoader();
+  private static readonly loader = createGLTFLoader();
 
   public static getSkinEntry(type: EntityType, id: string): SkinEntry | null {
     return SkinRegistry.resolveSkin(type, id);

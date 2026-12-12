@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from '../../utils/ModelLoader';
 import { getAssetUrl } from '../../utils/assetPath';
 import type { WeaponBladeSegment } from '../../combat/WeaponCollisionSystem';
 import { VFXTextureFactory } from '../../vfx/VFXTextureFactory';
@@ -35,7 +35,7 @@ export class BossWeapon {
   private sparkTexture: THREE.Texture | null = null;
   private auraTimer = 0;
 
-  private readonly loader = new GLTFLoader();
+  private readonly loader = createGLTFLoader();
 
   constructor() {
     this.bladeMaterial = new THREE.MeshStandardMaterial({
@@ -246,16 +246,16 @@ export class BossWeapon {
       this.bladeTipLocator.updateMatrixWorld(false);
       this.bladeBaseLocator.getWorldPosition(outBase);
       this.bladeTipLocator.getWorldPosition(outTip);
-      return { base: outBase, tip: outTip, radius: 0.36 };
+      return { base: outBase, tip: outTip, radius: 0.72 };
     }
     _weaponFallbackFwd.set(
       -Math.sin(groupRotationY),
       0,
       -Math.cos(groupRotationY),
     );
-    outBase.set(groupPos.x, groupPos.y + 1.2, groupPos.z);
-    outTip.copy(outBase).addScaledVector(_weaponFallbackFwd, 2.5);
-    return { base: outBase, tip: outTip, radius: 0.36 };
+    outBase.set(groupPos.x, groupPos.y + 2.4, groupPos.z);
+    outTip.copy(outBase).addScaledVector(_weaponFallbackFwd, 5.0);
+    return { base: outBase, tip: outTip, radius: 0.72 };
   }
 
   public resetMaterialColor(): void {

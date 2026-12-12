@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from '../utils/ModelLoader';
 import { ModelLoader } from '../utils/ModelLoader';
 import { getAssetUrl } from '../utils/assetPath';
 import { HitboxVisualDebugger } from '../combat/HitboxVisualDebugger';
@@ -74,7 +74,7 @@ export class RemotePlayerProxy {
 
     // 1. Weapon GLB
     if (!this.swordObject) {
-      const loader = new GLTFLoader();
+      const loader = createGLTFLoader();
       const swordGltf = await loader.loadAsync(getAssetUrl('assets/weapons/chevalier_sword.glb'));
       this.swordObject = swordGltf.scene;
       this.swordObject.traverse((obj) => {

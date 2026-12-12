@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from '../utils/ModelLoader';
 import { SettingsManager } from '../systems/SettingsManager';
 import { getAssetUrl } from '../utils/assetPath';
 
@@ -170,7 +170,7 @@ export class Arena {
 
   private loadGothicEnvironment(): void {
     if (typeof window === 'undefined') return;
-    const loader = new GLTFLoader();
+    const loader = createGLTFLoader();
 
     loader.load(
       getAssetUrl('assets/environment/arena_floor.glb'),
@@ -219,18 +219,23 @@ export class Arena {
             const n = obj.name.toLowerCase();
             const mat = obj.material as THREE.MeshStandardMaterial;
             const mName = mat?.name?.toLowerCase() || '';
-            const isEmber = n.includes('ember') || mName.includes('ember');
+            const isEmber = n.includes('ember') || mName.includes('ember') || n.includes('flame') || mName.includes('flame');
             const isIron = n.includes('iron') || n.includes('portcullis') || mName.includes('iron');
             const isCliff = n.includes('cliff') || n.includes('crag');
+            const isColorMat = mName.includes('wax') || mName.includes('banner') || mName.includes('ivy');
             // Real-time shadows enabled on static environment meshes
             obj.castShadow = !isEmber;
             obj.receiveShadow = !isEmber;
             if (isEmber) {
               obj.material = new THREE.MeshBasicMaterial({
                 name: 'Brazier_Ember_Live',
-                color: new THREE.Color(0.96, 0.42, 0.12),
+                color: new THREE.Color(0.96, 0.44, 0.14),
                 toneMapped: true,
               });
+            } else if (isColorMat && mat instanceof THREE.MeshStandardMaterial) {
+              mat.envMapIntensity = 0.16;
+              mat.lightMap = null;
+              mat.needsUpdate = true;
             } else if (!mat || (!mat.map && !isIron)) {
               obj.material = basaltFallback;
             } else if (mat instanceof THREE.MeshStandardMaterial) {
@@ -246,13 +251,6 @@ export class Arena {
             }
           }
         });
-        // Add 2 warm unshadowed ember pool lights for the north gatehouse braziers (62 deg, 118 deg)
-        for (const side of [-1, 1]) {
-          const brazierLight = new THREE.PointLight(0xff7824, 6.2, 15.0, 1.8);
-          brazierLight.position.set(side * 9.44, 1.65, -17.75);
-          brazierLight.castShadow = false;
-          root.add(brazierLight);
-        }
         this.group.add(root);
       },
       undefined,
