@@ -1,13 +1,13 @@
 export const BOSS_PHASE1_PACING_CONFIG = Object.freeze({
   approachSpeed: 2.2,
   runSpeed: 4.5,
-  runThresholdDist: 6.8,
+  runThresholdDist: 7.2,
   strafeSpeed: 1.4,
   turnRateDegreesPerSec: 125,
-  minCombatSpacing: 2.35,
+  minCombatSpacing: 2.45,
   attackSpeedMultiplier: 1.0,
-  preferredOrbitRadius: 5.5,
-  approachPreferredDist: 2.65,
+  preferredOrbitRadius: 5.8,
+  approachPreferredDist: 2.75,
 });
 
 export const BOSS_PHASE2_PACING_CONFIG = Object.freeze({

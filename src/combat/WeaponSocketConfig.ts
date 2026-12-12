@@ -65,17 +65,20 @@ const _socketScaleScratch = new THREE.Vector3();
 export function applyWeaponSocketTransform(
   obj: THREE.Object3D,
   cfg: WeaponSocketTransform,
-  parentBone?: THREE.Object3D | null
+  parentBone?: THREE.Object3D | null,
+  modelSceneScale = 1,
 ): void {
   let factor = 1;
   const resolvedParent = parentBone ?? obj.parent;
   if (resolvedParent) {
     resolvedParent.updateMatrixWorld(true);
     resolvedParent.getWorldScale(_socketScaleScratch);
-    if (_socketScaleScratch.x > 0.1) {
-      // Metric rig (~1.0 scale) vs legacy Mixamo FBX rig (~0.01 scale):
-      // normalize socket offsets & scale to match world meters.
-      factor = 0.01 / _socketScaleScratch.x;
+    // Strip the character's root modelScene scale so we detect the rig's intrinsic bone scale
+    // (metric ~1.0 vs legacy Mixamo FBX ~0.01) without cancelling out intentional boss/character scaling.
+    const safeModelScale = modelSceneScale > 1e-4 ? modelSceneScale : 1;
+    const intrinsicBoneScale = _socketScaleScratch.x / safeModelScale;
+    if (intrinsicBoneScale > 0.1) {
+      factor = 0.01 / intrinsicBoneScale;
     }
   }
   obj.position.set(cfg.posX * factor, cfg.posY * factor, cfg.posZ * factor);

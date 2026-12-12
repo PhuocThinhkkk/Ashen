@@ -69,8 +69,8 @@ export class GroundSlamVFX {
 
     for (let i = 0; i < this.dustPoolSize; i++) {
       const donut = new DonutEmitter({
-        radius: 0.8,
-        donutRadius: 0.4,
+        radius: 0.96,
+        donutRadius: 0.48,
         arc: Math.PI * 2,
       });
 
@@ -102,8 +102,8 @@ export class GroundSlamVFX {
         duration: 2.2,
         looping: false,
         startLife: new IntervalValue(1.5, 2.2),
-        startSpeed: new IntervalValue(2.4, 4.4),
-        startSize: new IntervalValue(0.85, 1.2),
+        startSpeed: new IntervalValue(2.88, 5.28),
+        startSize: new IntervalValue(1.02, 1.44),
         startRotation: new IntervalValue(0, Math.PI * 2),
         startColor: new ConstantColor(new Vector4(0.72, 0.66, 0.56, 0.82)),
         emissionOverTime: new ConstantValue(0),
@@ -209,7 +209,7 @@ export class GroundSlamVFX {
       );
       const shockwaveColor = new ColorOverLife(shockwaveGradient);
       const shockwaveSize = new SizeOverLife(
-        new PiecewiseBezier([[new Bezier(0.4, 4.0, 7.5, 10.5), 0]]),
+        new PiecewiseBezier([[new Bezier(0.48, 4.8, 9.0, 12.6), 0]]),
       );
 
       const ps = new ParticleSystem({

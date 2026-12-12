@@ -11,7 +11,7 @@ export const BOSS_SLIDE_ATTACK_CONFIG = Object.freeze({
   displacementEndFrame: 50,
   /** Mid-run approach combo trigger distance window (meters). */
   approachMinDist: 3.8,
-  approachMaxDist: 6.2,
+  approachMaxDist: 6.6,
   /** Selection weights during Phase 2 close combat and approach finish. */
   closeIdleWeight: 0.15,
   closeStrafeWeight: 0.15,
@@ -27,7 +27,7 @@ export const SLIDE_ATTACK_COMBAT_CONFIG: BossMeleeActionConfig = Object.freeze({
   damage: 38,
   poiseDamage: 40,
   staminaCost: 0,
-  range: 5.5,
+  range: 5.8,
   arcAngle: Math.PI * 0.70,
   forwardImpulse: BOSS_SLIDE_ATTACK_CONFIG.distance,
   isHeavy: false,

@@ -6,35 +6,35 @@ export const BOSS_JUMP_ATTACK_CONFIG = Object.freeze({
   /** Run-up peak speed before liftoff (m/s). */
   runEndSpeed: 5.0,
   /** Airborne forward leap velocity baseline (m/s). */
-  leapSpeed: 9.32,
-  /** Minimum dynamic leap distance (m). Old: 2.8 -> New: 4.2 (1.5x reach) */
-  minLeapDistance: 4.2,
-  /** Maximum dynamic leap distance (m). Old: 6.2 -> New: 9.3 (1.5x reach) */
-  maxLeapDistance: 9.3,
-  /** Combat arc reach radius in FrameCombat definition (m). Old: 6.0 -> New: 9.0 (1.5x reach) */
-  combatRange: 9.0,
+  leapSpeed: 20.0,
+  /** Minimum dynamic leap distance (m). */
+  minLeapDistance: 6.3,
+  /** Maximum dynamic leap distance (m). Extended far run-jump reach */
+  maxLeapDistance: 20.0,
+  /** Combat arc reach radius in FrameCombat definition (m). */
+  combatRange: 19.5,
   /** Landing offset in front of target so slam drops on player rather than overshooting (m). */
-  landingOffsetFromTarget: 1.9,
+  landingOffsetFromTarget: 2.15,
   /** Airborne yaw micro-steering frame window (1-based @ 60fps). */
   airSteerStartFrame: 56,
   airSteerEndFrame: 85,
   airMaxSteerDeg: 50,
   airTurnRateDegPerSec: 120,
-  /** Ground slam AoE settings. */
-  slamAoeRadius: 2.6,
-  slamForwardOffset: 2.05,
+  /** Ground slam AoE settings. 1.2x of 2.6m = 3.12m */
+  slamAoeRadius: 3.12,
+  slamForwardOffset: 2.45,
   slamHitstopSec: 0.06,
   slamCameraShake: 0.55,
-  /** Heal punish & AI trigger distance thresholds (meters). Old max: 8.2 / 6.8 -> New: 12.3 / 10.2 (1.5x range) */
+  /** Heal punish & AI trigger distance thresholds (meters). Extended far run-jump */
   punishHeal: true,
-  punishMinRange: 4.2, // Old: 2.8 (1.5x)
-  punishMaxRange: 12.3, // Old: 8.2 (1.5x)
-  approachMinRange: 5.5,
-  approachMaxRange: 12.3, // Old: 8.2 (1.5x)
-  approachTriggerChance: 0.35,
-  midRangeMaxDist: 10.2, // Old: 6.8 (1.5x)
-  midRangeTriggerChance: 0.30,
-  longRangeTriggerChance: 0.28,
+  punishMinRange: 6.3,
+  punishMaxRange: 24.0,
+  approachMinRange: 7.5,
+  approachMaxRange: 24.0,
+  approachTriggerChance: 0.45,
+  midRangeMaxDist: 18.5,
+  midRangeTriggerChance: 0.35,
+  longRangeTriggerChance: 0.45,
 });
 
 export const JUMP_ATTACK_COMBAT_CONFIG: BossMeleeActionConfig = Object.freeze({

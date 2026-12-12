@@ -9,7 +9,7 @@ export const DOWNWARD_CLEAVE_CONFIG: BossMeleeActionConfig = Object.freeze({
   damage: 46,
   poiseDamage: 55,
   staminaCost: 0,
-  range: 4.6,
+  range: 4.8,
   arcAngle: Math.PI * 0.55,
   forwardImpulse: 0.05,
   isHeavy: true,

@@ -9,7 +9,7 @@ export const SPIN_MAELSTROM_CONFIG: BossMeleeActionConfig = Object.freeze({
   damage: 38,
   poiseDamage: 45,
   staminaCost: 0,
-  range: 5.0,
+  range: 5.2,
   arcAngle: Math.PI * 2.0, // Full 360 degree spin
   forwardImpulse: 0.0,
   isHeavy: true,

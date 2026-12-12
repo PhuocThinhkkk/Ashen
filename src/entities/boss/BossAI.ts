@@ -460,8 +460,8 @@ export class BossAI implements BossActionHost {
       b.updateLocomotionWeights(dt, 0, 0);
       return;
     }
-    if (dist <= 3.1) {
-      // Close range (within actual blade reach): swift light slash, kick, or combo (combo weight reduced in Phase 2)
+    if (dist <= 3.35) {
+      // Close range (shorter than 1.2x blade reach so player cannot easily outspace swings):
       b.stateTimer = 0;
       const roll = Math.random();
       const slideCutoff = 1.0 - BOSS_ATTACK_CONFIG.phase2.comboOpenerWeight;
@@ -485,7 +485,7 @@ export class BossAI implements BossActionHost {
       // Mid range: tactical surprise jump / flank reposition, Leaping Wrath slam, or approach
       b.stateTimer = 0;
       if (
-        dist >= 3.6 &&
+        dist >= 3.85 &&
         this.canTriggerRepositionJump() &&
         this.hasPerformedAttackSinceJump &&
         Math.random() < (b.isPhase2 ? 0.45 : 0.34)
@@ -787,8 +787,8 @@ export class BossAI implements BossActionHost {
 
         // Occasional surprise hop during mid-range approach to flank or close fast
         if (
-          dist >= 4.2 &&
-          dist <= 5.8 &&
+          dist >= 4.5 &&
+          dist <= 6.4 &&
           activeSubgoal.timer >= 0.55 &&
           this.canTriggerRepositionJump() &&
           this.hasPerformedAttackSinceJump &&
@@ -812,13 +812,13 @@ export class BossAI implements BossActionHost {
               // Player slipped behind/flanked: reactive jump evade or turn/spin360
               if (this.canTriggerRepositionJump() && this.flankExposureTimer >= BOSS_CONFIG.repositionFlankDelay) {
                 this.triggerRepositionJump(player.position, arena, arenaRadius, 'escape_flank');
-              } else if (b.isPhase2 && dist <= 3.5) {
+              } else if (b.isPhase2 && dist <= 3.8) {
                 this.startAttack(BOSS_ATTACKS.spin360);
               } else {
                 b.state = 'idle';
                 b.faceTarget(player.position, this.maxTurnRate, dt, false);
               }
-            } else if (dist > 3.6) {
+            } else if (dist > 3.85) {
               if (this.canTriggerRepositionJump() && Math.random() < 0.35) {
                 this.triggerRepositionJump(player.position, arena, arenaRadius, 'engage');
               } else if (Math.random() < BOSS_ATTACK_CONFIG.slide.approachFinishWeight) {

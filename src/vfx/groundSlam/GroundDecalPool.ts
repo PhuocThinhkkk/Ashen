@@ -19,7 +19,7 @@ export class GroundDecalPool {
     this.maxDecals = maxDecals;
     this.crackTexture = this.createCrackTexture();
 
-    this.decalGeometry = new THREE.PlaneGeometry(5.8, 5.8);
+    this.decalGeometry = new THREE.PlaneGeometry(6.96, 6.96);
     this.decalGeometry.rotateX(-Math.PI / 2);
 
     for (let i = 0; i < this.maxDecals; i++) {

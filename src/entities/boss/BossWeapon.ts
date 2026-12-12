@@ -246,16 +246,16 @@ export class BossWeapon {
       this.bladeTipLocator.updateMatrixWorld(false);
       this.bladeBaseLocator.getWorldPosition(outBase);
       this.bladeTipLocator.getWorldPosition(outTip);
-      return { base: outBase, tip: outTip, radius: 0.72 };
+      return { base: outBase, tip: outTip, radius: 0.43 };
     }
     _weaponFallbackFwd.set(
       -Math.sin(groupRotationY),
       0,
       -Math.cos(groupRotationY),
     );
-    outBase.set(groupPos.x, groupPos.y + 2.4, groupPos.z);
-    outTip.copy(outBase).addScaledVector(_weaponFallbackFwd, 5.0);
-    return { base: outBase, tip: outTip, radius: 0.72 };
+    outBase.set(groupPos.x, groupPos.y + 1.44, groupPos.z);
+    outTip.copy(outBase).addScaledVector(_weaponFallbackFwd, 3.0);
+    return { base: outBase, tip: outTip, radius: 0.43 };
   }
 
   public resetMaterialColor(): void {

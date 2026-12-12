@@ -54,9 +54,12 @@ const _fallbackPlayerSnapshot: PlayerCombatSnapshot = {
 export type { BossState } from './boss/combat/BossCombatState';
 export type { BossDodgeDirection } from '../config/boss/actions/types';
 
+const BOSS_SCALE_MULTIPLIER = 1.2;
+const BOSS_TARGET_HEIGHT_METERS = 2.45 * BOSS_SCALE_MULTIPLIER;
+
 export class BossCharacter {
   public readonly group = new THREE.Group();
-  public readonly radius = 1.1;
+  public readonly radius = 1.1 * BOSS_SCALE_MULTIPLIER;
   private contactShadow: THREE.Mesh | null = null;
 
   public get position(): THREE.Vector3 {
@@ -410,11 +413,11 @@ export class BossCharacter {
     this.modelScene = bossGltf.scene;
     this.rawClips = bossGltf.animations;
 
-    // Scale to exactly 2.45m height and align forward orientation (-Z)
+    // Scale to 1.2x height (2.94m) and align forward orientation (-Z)
     const rawBox = new THREE.Box3().setFromObject(this.modelScene);
     const rawSize = new THREE.Vector3();
     rawBox.getSize(rawSize);
-    const scaleFactor = 2.45 / (rawSize.y || 1);
+    const scaleFactor = BOSS_TARGET_HEIGHT_METERS / (rawSize.y || 1);
     this.modelScene.scale.set(scaleFactor, scaleFactor, scaleFactor);
     this.modelScene.rotation.y = Math.PI;
     this.modelScene.updateMatrixWorld(true);
@@ -468,7 +471,7 @@ export class BossCharacter {
     // 5. Parent Greatsword directly to hand bone node with local rotation/position offsets
     if (this.handBone) {
       const socketCfg = skinEntry?.weaponSocket ?? loadSocketConfig('boss', DEFAULT_BOSS_WEAPON_SOCKET);
-      applyWeaponSocketTransform(this.greatswordGroup, socketCfg, this.handBone);
+      applyWeaponSocketTransform(this.greatswordGroup, socketCfg, this.handBone, this.modelScene.scale.x);
       this.handBone.add(this.greatswordGroup);
       this.swordHitboxDebugger.attachToBone(this.handBone);
       this.handBone.updateMatrixWorld(true);
@@ -500,7 +503,7 @@ export class BossCharacter {
 
     this.group.add(this.modelScene);
     if (!this.contactShadow) {
-      this.contactShadow = createContactShadowMesh(1.45, 0.52);
+      this.contactShadow = createContactShadowMesh(1.45 * BOSS_SCALE_MULTIPLIER, 0.52);
       this.group.add(this.contactShadow);
     }
     this.currentModelId = resolvedId;
@@ -831,7 +834,7 @@ export class BossCharacter {
   }
 
   public getBodyCapsule(): BodyCapsule {
-    return BossCombatResolver.resolveBodyCapsule(this.group.position, this.radius, 2.45);
+    return BossCombatResolver.resolveBodyCapsule(this.group.position, this.radius, BOSS_TARGET_HEIGHT_METERS);
   }
 
   public takeDamage(damage: number, poiseDamage: number): boolean {

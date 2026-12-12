@@ -9,7 +9,7 @@ export const LIGHT_SLASH_CONFIG: BossMeleeActionConfig = Object.freeze({
   damage: 28,
   poiseDamage: 25,
   staminaCost: 0,
-  range: 4.0,
+  range: 4.1,
   arcAngle: Math.PI * 0.75,
   forwardImpulse: 0.0,
   isHeavy: false,
