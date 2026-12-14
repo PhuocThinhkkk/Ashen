@@ -5,6 +5,7 @@ import { splitClipByBodyPart } from '../../../utils/AnimationSplitter';
 import { ModelLoader } from '../../../utils/ModelLoader';
 import { BossLifecycleState, type BossCombatState } from '../combat/BossCombatState';
 import type { BossLocomotionAnimator } from './BossLocomotionAnimator';
+import { wrapAngleRad, yawToTargetXZ } from '../../../math/SpatialMath';
 
 /**
  * Owns split upper/lower body animation layers, turn-in-place layers,
@@ -933,13 +934,13 @@ export class BossUpperLowerBodyController {
       return;
     }
 
-    const dx = targetPos.x - bossGroup.position.x;
-    const dz = targetPos.z - bossGroup.position.z;
-    const targetAngle = Math.atan2(-dx, -dz);
-
-    let diff = targetAngle - bossGroup.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
+    const targetAngle = yawToTargetXZ(
+      bossGroup.position.x,
+      bossGroup.position.z,
+      targetPos.x,
+      targetPos.z,
+    );
+    const diff = wrapAngleRad(targetAngle - bossGroup.rotation.y);
 
     const absDiff = Math.abs(diff);
 

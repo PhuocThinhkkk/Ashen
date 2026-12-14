@@ -3,6 +3,7 @@
 ## 1. Engine & Simulation Loop
 
 - **Fixed Timestep Loop ([`src/core/Loop.ts`](src/core/Loop.ts)):** Decouples 60Hz fixed simulation (`fixedDt = 1/60`) from display refresh rates. `onFrameStart` invokes `PerformanceProfiler.beginFrame()` at the true start of each frame so `wallFps` and `cpuTimeMs` match actual browser frame intervals.
+- **Zero-Allocation Spatial Math ([`src/math/SpatialMath.ts`](src/math/SpatialMath.ts)):** Centralizes shortest-arc yaw wrapping (`wrapAngleRad`), XZ target yaw (`yawToTargetXZ`, `yawFromDirectionXZ`), yaw stepping/lerping (`rotateYawTowards`, `lerpYawTowards`), XZ forward/right basis vectors, camera-relative movement projection (`cameraMoveXZ`), circular arena clamping (`clampCircleXZ`), and frame-rate-independent damping (`expAlpha`) across Player, Boss, Camera (`SoulslikeCamera`), Arena, Collision, VFX, and `RemotePlayerProxy`.
 - **Root-Motion Kinematics ([`src/combat/KinematicCombatController.ts`](src/combat/KinematicCombatController.ts)):** Drives ground lunge displacements, slide curves, jump arcs, hitboxes, and trail windows deterministically from animation clip time without allocating per-frame math objects.
 - **Game Orchestrator ([`src/game/Game.ts`](src/game/Game.ts)):** Wires Three.js scene, renderer, pre-warmed VFX/audio pools, pre-allocated `collisionContext`, and `BossCombatSignalBus` callbacks.
 

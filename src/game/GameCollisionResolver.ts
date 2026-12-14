@@ -13,6 +13,7 @@ import type { Hud } from '../systems/Hud';
 import type { SoulslikeCamera } from '../systems/SoulslikeCamera';
 import type { SettingsManager } from '../systems/SettingsManager';
 import type { PerformanceProfiler } from '../systems/PerformanceProfiler';
+import { forwardFromYawXZ } from '../math/SpatialMath';
 
 export interface CollisionResolverContext {
   player: PlayerCharacter;
@@ -108,8 +109,9 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
       if (hit.hit) {
         player.hasHitCurrentSwing = true;
         const hitPoint = hit.contactPoint || player.getHitboxWorldPosition();
-        const fwdAngle = player.group.rotation.y;
-        _scratchHitDir.set(-Math.sin(fwdAngle), 0.25, -Math.cos(fwdAngle)).normalize();
+        forwardFromYawXZ(player.group.rotation.y, _scratchHitDir);
+        _scratchHitDir.y = 0.25;
+        _scratchHitDir.normalize();
 
         network.sendCombatHit({
           targetSessionId: opponentSessionId,

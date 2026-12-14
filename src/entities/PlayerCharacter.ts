@@ -26,6 +26,7 @@ import { PlayerDualLayerAnimator } from './player/PlayerDualLayerAnimator';
 import { CloakTrackController } from '../utils/CloakTrackController';
 import { applyDarkFantasyMaterialFixes, createContactShadowMesh } from '../utils/DarkEnvironment';
 import { disposeObject3D } from '../utils/dispose';
+import { clampCircleXZ, forwardFromYawXZ } from '../math/SpatialMath';
 
 const _playerHitboxScratch = new THREE.Vector3();
 const _playerSegBaseScratch = new THREE.Vector3();
@@ -432,11 +433,7 @@ export class PlayerCharacter {
       this.bladeTipLocator.getWorldPosition(outTip);
       return { base: outBase, tip: outTip, radius: 0.18 };
     }
-    _playerFwdScratch.set(
-      -Math.sin(this.group.rotation.y),
-      0,
-      -Math.cos(this.group.rotation.y),
-    );
+    forwardFromYawXZ(this.group.rotation.y, _playerFwdScratch);
     outBase.set(this.group.position.x, this.group.position.y + 1.0, this.group.position.z);
     outTip.copy(outBase).addScaledVector(_playerFwdScratch, 1.4);
     return { base: outBase, tip: outTip, radius: 0.16 };
@@ -651,13 +648,7 @@ export class PlayerCharacter {
     }
 
     // 6. Keep Inside Arena
-    const maxR = arenaRadius - this.radius - 0.5;
-    const distSq = this.group.position.x * this.group.position.x + this.group.position.z * this.group.position.z;
-    if (distSq > maxR * maxR) {
-      const dist = Math.sqrt(distSq);
-      this.group.position.x = (this.group.position.x / dist) * maxR;
-      this.group.position.z = (this.group.position.z / dist) * maxR;
-    }
+    clampCircleXZ(this.group.position, arenaRadius - this.radius - 0.5);
 
     // 7. Late-update Procedural Pitch Tilt, Cloak Hybrid Bias, World Matrix, Kinematic Hitboxes & Blade Trail
     // Executed AFTER mixer.update and movement/facing updates so world transforms match pose & position

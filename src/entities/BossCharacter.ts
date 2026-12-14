@@ -34,6 +34,7 @@ import { BossUpperLowerBodyController } from './boss/animation/BossUpperLowerBod
 import { BossActionRunner } from './boss/actions/BossActionRunner';
 import { BossTwoHandIK } from './boss/BossTwoHandIK';
 import { disposeObject3D } from '../utils/dispose';
+import { clampCircleXZ, forwardFromYawXZ, yawToTargetXZ } from '../math/SpatialMath';
 
 const _slamPosScratch = new THREE.Vector3();
 const _slamFwdScratch = new THREE.Vector3();
@@ -630,7 +631,7 @@ export class BossCharacter {
       const tip = this.weapon.bladeTipLocator.getWorldPosition(this.trailTipScratch);
       _slamPosScratch.copy(base).lerp(tip, 0.5);
     } else {
-      _slamFwdScratch.set(-Math.sin(this.group.rotation.y), 0, -Math.cos(this.group.rotation.y));
+      forwardFromYawXZ(this.group.rotation.y, _slamFwdScratch);
       _slamPosScratch.copy(this.group.position).addScaledVector(_slamFwdScratch, BOSS_CONFIG.jumpSlamForwardOffset);
     }
     _slamPosScratch.y = 0;
@@ -787,13 +788,7 @@ export class BossCharacter {
     this.ai.update(delta, playerSnapshot, arena, arenaRadius);
 
     // Keep boss inside arena bounds
-    const maxR = arenaRadius - this.radius - 0.5;
-    const distSq = this.group.position.x * this.group.position.x + this.group.position.z * this.group.position.z;
-    if (distSq > maxR * maxR) {
-      const dist = Math.sqrt(distSq);
-      this.group.position.x = (this.group.position.x / dist) * maxR;
-      this.group.position.z = (this.group.position.z / dist) * maxR;
-    }
+    clampCircleXZ(this.group.position, arenaRadius - this.radius - 0.5);
   }
 
   public chooseAttack(attack: AttackDefinition): void {
@@ -895,9 +890,12 @@ export class BossCharacter {
     this.kinematicController?.reset();
 
     if (playerPos) {
-      const dx = playerPos.x - this.group.position.x;
-      const dz = playerPos.z - this.group.position.z;
-      this.group.rotation.y = Math.atan2(-dx, -dz);
+      this.group.rotation.y = yawToTargetXZ(
+        this.group.position.x,
+        this.group.position.z,
+        playerPos.x,
+        playerPos.z,
+      );
     }
 
     this.playAction(

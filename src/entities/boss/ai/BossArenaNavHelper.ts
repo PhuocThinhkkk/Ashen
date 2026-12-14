@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { BossDodgeDirection } from '../../BossCharacter';
 import type { RepositionIntent } from '../BossAI';
+import {
+  forwardFromYawXZ,
+  rightFromYawXZ,
+  yawToTargetXZ,
+} from '../../../math/SpatialMath';
 
 const _toPlayer = new THREE.Vector3();
 const _fwdToPlayer = new THREE.Vector3();
@@ -56,15 +61,15 @@ export class BossArenaNavHelper {
     _toPlayer.subVectors(playerPos, bossPos);
     _toPlayer.y = 0;
     const dist = _toPlayer.length();
-    const targetYaw = dist > 1e-4 ? Math.atan2(-_toPlayer.x, -_toPlayer.z) : bossYaw;
+    const targetYaw = dist > 1e-4 ? yawToTargetXZ(bossPos.x, bossPos.z, playerPos.x, playerPos.z) : bossYaw;
 
-    _fwdToPlayer.set(-Math.sin(targetYaw), 0, -Math.cos(targetYaw)).normalize();
-    _rightToPlayer.set(Math.cos(targetYaw), 0, -Math.sin(targetYaw)).normalize();
+    forwardFromYawXZ(targetYaw, _fwdToPlayer);
+    rightFromYawXZ(targetYaw, _rightToPlayer);
 
     const safeMaxR = arenaRadius - bossRadius - 0.6;
     const obstacles: THREE.Object3D[] = arena?.getCollisionObstacles ? arena.getCollisionObstacles() : [];
 
-    _bossRight.set(Math.cos(bossYaw), 0, -Math.sin(bossYaw)).normalize();
+    rightFromYawXZ(bossYaw, _bossRight);
     const playerSideDot =
       dist > 1e-4 ? (_toPlayer.x / dist) * _bossRight.x + (_toPlayer.z / dist) * _bossRight.z : 0;
 

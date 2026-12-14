@@ -6,6 +6,7 @@ import {
 } from '../../../config/boss/actions';
 import { BaseBossMeleeAction } from './BaseBossMeleeAction';
 import { FULL_BODY_EXEMPT_CLIPS, type BossActionHost } from './IBossAction';
+import { wrapAngleRad, yawToTargetXZ } from '../../../math/SpatialMath';
 
 /**
  * State+Strategy action for Leaping Wrath (Run -> Jump Attack) with dynamic
@@ -45,12 +46,13 @@ export class JumpAttackAction extends BaseBossMeleeAction {
     }
 
     if (frame >= jumpCfg.airSteerStartFrame && frame <= jumpCfg.airSteerEndFrame) {
-      const dx = playerPos.x - b.group.position.x;
-      const dz = playerPos.z - b.group.position.z;
-      const targetAngle = Math.atan2(-dx, -dz);
-      let diff = targetAngle - b.group.rotation.y;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
+      const targetAngle = yawToTargetXZ(
+        b.group.position.x,
+        b.group.position.z,
+        playerPos.x,
+        playerPos.z,
+      );
+      const diff = wrapAngleRad(targetAngle - b.group.rotation.y);
 
       const maxBudget = THREE.MathUtils.degToRad(jumpCfg.airMaxSteerDeg);
       const remainingBudget = Math.max(0, maxBudget - Math.abs(this.airSteerAccumRad));

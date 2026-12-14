@@ -71,7 +71,6 @@ export class Game {
   private opponentSessionId = '';
 
   private moonLight!: THREE.DirectionalLight;
-  private combatRimLight!: THREE.PointLight;
   private moonBackdrop: THREE.Group | null = null;
 
   private readonly loop = new Loop(
@@ -605,12 +604,6 @@ export class Game {
     this.moonBackdrop.visible = this.settingsManager.data.graphics.moonSky;
     this.scene.add(this.moonBackdrop);
 
-    // Local unshadowed warm amber combat rim light (subtle edge highlight, zero hotspot)
-    this.combatRimLight = new THREE.PointLight(0xd4844a, 1.3, 8, 2);
-    this.combatRimLight.castShadow = false;
-    this.combatRimLight.position.set(2.5, 2.2, 1.5);
-    this.scene.add(this.combatRimLight);
-
     // 3. Add Sanctuary Arena, Player & Boss
     this.scene.add(this.arena.group);
     this.scene.add(this.player.group);
@@ -764,7 +757,6 @@ export class Game {
     }
 
     this.arena.update(simDelta, elapsed);
-    this.updateCombatRimLight(targetPos);
 
     // 4. Combat Hit Resolution
     this.resolveCombatCollisions();
@@ -875,25 +867,6 @@ export class Game {
     this.profiler.endFrame(this.renderer, this.vfx.getActiveCounts());
   }
 
-  private updateCombatRimLight(targetPos: THREE.Vector3): void {
-    const px = this.player.group.position.x;
-    const pz = this.player.group.position.z;
-    const tx = targetPos.x;
-    const tz = targetPos.z;
-    const midX = (px + tx) * 0.5;
-    const midZ = (pz + tz) * 0.5;
-    const dx = tx - px;
-    const dz = tz - pz;
-    const len = Math.hypot(dx, dz) || 1;
-    const rightX = -dz / len;
-    const rightZ = dx / len;
-    this.combatRimLight.position.set(
-      midX + rightX * 2.5 - (dx / len) * 1.0,
-      2.2,
-      midZ + rightZ * 2.5 - (dz / len) * 1.0,
-    );
-  }
-
   public resetRun(): void {
     if (this.isMultiplayerDuel && this.network.isConnected) {
       this.network.rematch();
@@ -906,7 +879,6 @@ export class Game {
     this.boss.reset(new THREE.Vector3(0, 0, -8));
     this.cameraRig.reset();
     this.cameraRig.snapTo(this.player.group.position, this.arena.radius);
-    this.updateCombatRimLight(this.boss.group.position);
     this.hud.reset();
     this.prevPlayerState = 'idle';
     this.prevBossState = 'idle';

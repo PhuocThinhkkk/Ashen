@@ -12,6 +12,13 @@ import {
   type BossActionHost,
   type IBossAction,
 } from './IBossAction';
+import {
+  clampCircleXZ,
+  forwardFromYawXZ,
+  rightFromYawXZ,
+  rotateYawTowards,
+  yawToTargetXZ,
+} from '../../../math/SpatialMath';
 
 /**
  * Pre-allocated State+Strategy action for Malenia-style directional jump repositions.
@@ -66,8 +73,8 @@ export class RepositionDodgeAction implements IBossAction {
     let jumpDist = selection.distance;
     if (forcedDir && forcedDir !== selection.dir) {
       const yaw = b.group.rotation.y;
-      this.launchFwdScratch.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
-      this.launchRightScratch.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
+      forwardFromYawXZ(yaw, this.launchFwdScratch);
+      rightFromYawXZ(yaw, this.launchRightScratch);
       if (forcedDir === 'front') worldMoveDir = this.launchFwdScratch;
       else if (forcedDir === 'back') worldMoveDir = this.launchFwdScratch.negate();
       else if (forcedDir === 'left') worldMoveDir = this.launchRightScratch.negate();
@@ -146,24 +153,16 @@ export class RepositionDodgeAction implements IBossAction {
           ? cfg.airTurnRateDegPerSec
           : cfg.recoveryTurnRateDegPerSec;
 
-    const dx = playerPos.x - b.group.position.x;
-    const dz = playerPos.z - b.group.position.z;
-    const targetAngle = Math.atan2(-dx, -dz);
-    let diff = targetAngle - b.group.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
+    const targetAngle = yawToTargetXZ(
+      b.group.position.x,
+      b.group.position.z,
+      playerPos.x,
+      playerPos.z,
+    );
     const maxStep = THREE.MathUtils.degToRad(turnRateDeg) * dt;
-    if (Math.abs(diff) > 0.01) {
-      b.group.rotation.y += Math.sign(diff) * Math.min(Math.abs(diff), maxStep);
-    }
+    b.group.rotation.y = rotateYawTowards(b.group.rotation.y, targetAngle, maxStep);
 
-    const maxR = arenaRadius - (b.radius ?? 1.1) - 0.5;
-    const dSq = b.group.position.x * b.group.position.x + b.group.position.z * b.group.position.z;
-    if (dSq > maxR * maxR) {
-      const len = Math.sqrt(dSq);
-      b.group.position.x = (b.group.position.x / len) * maxR;
-      b.group.position.z = (b.group.position.z / len) * maxR;
-    }
+    clampCircleXZ(b.group.position, arenaRadius - (b.radius ?? 1.1) - 0.5);
 
     const isFinished =
       typeof (b as any).isRepositionJumpFinished === 'function'

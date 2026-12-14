@@ -1,7 +1,20 @@
 import * as THREE from 'three';
 import { PLAYER_ATTACKS } from '../../combat/FrameCombat';
 import type { CombatInputs } from '../../core/types';
+import {
+  cameraMoveXZ,
+  expAlpha,
+  forwardFromYawXZ,
+  lerpYawTowards,
+  rightFromYawXZ,
+  yawFromDirectionXZ,
+  yawToTargetXZ,
+} from '../../math/SpatialMath';
 import type { PlayerCharacter } from '../PlayerCharacter';
+
+const _moveWorldScratch = new THREE.Vector3();
+const _charFwdScratch = new THREE.Vector3();
+const _charRightScratch = new THREE.Vector3();
 
 export class PlayerLocomotion {
   public static startDrink(player: PlayerCharacter): void {
@@ -158,16 +171,10 @@ export class PlayerLocomotion {
     }
 
     // Horizontal air control
-    const sinYaw = Math.sin(cameraYaw);
-    const cosYaw = Math.cos(cameraYaw);
-    const fwdX = -sinYaw;
-    const fwdZ = -cosYaw;
-    const rightX = cosYaw;
-    const rightZ = -sinYaw;
-
-    const moveDirX = inputs.move.x * rightX - inputs.move.y * fwdX;
-    const moveDirZ = inputs.move.x * rightZ - inputs.move.y * fwdZ;
-    const moveMag = Math.sqrt(moveDirX * moveDirX + moveDirZ * moveDirZ);
+    cameraMoveXZ(inputs.move.x, inputs.move.y, cameraYaw, _moveWorldScratch);
+    const moveDirX = _moveWorldScratch.x;
+    const moveDirZ = _moveWorldScratch.z;
+    const moveMag = Math.hypot(moveDirX, moveDirZ);
 
     if (moveMag > 0.05) {
       const speed = 4.2;
@@ -176,35 +183,30 @@ export class PlayerLocomotion {
       player.group.position.x += player.velocity.x * delta;
       player.group.position.z += player.velocity.z * delta;
 
-      if (lockedTargetPos) {
-        const dx = lockedTargetPos.x - player.group.position.x;
-        const dz = lockedTargetPos.z - player.group.position.z;
-        const targetAngle = Math.atan2(-dx, -dz);
-        let diff = targetAngle - player.group.rotation.y;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        player.group.rotation.y += diff * Math.min(1.0, delta * 12.0);
-      } else {
-        const targetAngle = Math.atan2(-player.velocity.x, -player.velocity.z);
-        let diff = targetAngle - player.group.rotation.y;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        player.group.rotation.y += diff * Math.min(1.0, delta * 12.0);
-      }
+      const targetAngle = lockedTargetPos
+        ? yawToTargetXZ(
+            player.group.position.x,
+            player.group.position.z,
+            lockedTargetPos.x,
+            lockedTargetPos.z,
+          )
+        : yawFromDirectionXZ(player.velocity.x, player.velocity.z);
+      player.group.rotation.y = lerpYawTowards(player.group.rotation.y, targetAngle, delta * 12.0);
     } else {
-      player.velocity.x *= 0.92;
-      player.velocity.z *= 0.92;
+      const airDamp = 1 - expAlpha(5.0, delta);
+      player.velocity.x *= airDamp;
+      player.velocity.z *= airDamp;
       player.group.position.x += player.velocity.x * delta;
       player.group.position.z += player.velocity.z * delta;
 
       if (lockedTargetPos) {
-        const dx = lockedTargetPos.x - player.group.position.x;
-        const dz = lockedTargetPos.z - player.group.position.z;
-        const targetAngle = Math.atan2(-dx, -dz);
-        let diff = targetAngle - player.group.rotation.y;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        player.group.rotation.y += diff * Math.min(1.0, delta * 10.0);
+        const targetAngle = yawToTargetXZ(
+          player.group.position.x,
+          player.group.position.z,
+          lockedTargetPos.x,
+          lockedTargetPos.z,
+        );
+        player.group.rotation.y = lerpYawTowards(player.group.rotation.y, targetAngle, delta * 10.0);
       }
     }
 
@@ -218,11 +220,8 @@ export class PlayerLocomotion {
         const dz = lockedTargetPos.z - player.group.position.z;
         const horizDist = Math.hypot(dx, dz);
         if (horizDist > 0.01) {
-          const targetAngle = Math.atan2(-dx, -dz);
-          let diff = targetAngle - player.group.rotation.y;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          player.group.rotation.y += diff * Math.min(1.0, delta * 16.0);
+          const targetAngle = yawFromDirectionXZ(dx, dz);
+          player.group.rotation.y = lerpYawTowards(player.group.rotation.y, targetAngle, delta * 16.0);
 
           // Forward aerial homing lunge toward locked target so lock-on jump slashes connect cleanly
           if (horizDist > 1.65 && inputs.move.y <= 0.1) {
@@ -291,16 +290,10 @@ export class PlayerLocomotion {
     }
 
     // Camera-relative direction calculation
-    const sinYaw = Math.sin(cameraYaw);
-    const cosYaw = Math.cos(cameraYaw);
-    const fwdX = -sinYaw;
-    const fwdZ = -cosYaw;
-    const rightX = cosYaw;
-    const rightZ = -sinYaw;
-
-    const moveDirX = inputs.move.x * rightX - inputs.move.y * fwdX;
-    const moveDirZ = inputs.move.x * rightZ - inputs.move.y * fwdZ;
-    const moveMag = Math.sqrt(moveDirX * moveDirX + moveDirZ * moveDirZ);
+    cameraMoveXZ(inputs.move.x, inputs.move.y, cameraYaw, _moveWorldScratch);
+    const moveDirX = _moveWorldScratch.x;
+    const moveDirZ = _moveWorldScratch.z;
+    const moveMag = Math.hypot(moveDirX, moveDirZ);
 
     // Check Attack input - disabled while drinking
     if (!player.isDrinking) {
@@ -308,11 +301,14 @@ export class PlayerLocomotion {
         player.isPivot180 = false;
         player.isRunStopping = false;
         if (lockedTargetPos) {
-          const dx = lockedTargetPos.x - player.group.position.x;
-          const dz = lockedTargetPos.z - player.group.position.z;
-          player.group.rotation.y = Math.atan2(-dx, -dz);
+          player.group.rotation.y = yawToTargetXZ(
+            player.group.position.x,
+            player.group.position.z,
+            lockedTargetPos.x,
+            lockedTargetPos.z,
+          );
         } else if (moveMag > 0.05) {
-          player.group.rotation.y = Math.atan2(-moveDirX, -moveDirZ);
+          player.group.rotation.y = yawFromDirectionXZ(moveDirX, moveDirZ);
         }
         player.startAttack(PLAYER_ATTACKS.light1, 1);
         return;
@@ -321,11 +317,14 @@ export class PlayerLocomotion {
         player.isPivot180 = false;
         player.isRunStopping = false;
         if (lockedTargetPos) {
-          const dx = lockedTargetPos.x - player.group.position.x;
-          const dz = lockedTargetPos.z - player.group.position.z;
-          player.group.rotation.y = Math.atan2(-dx, -dz);
+          player.group.rotation.y = yawToTargetXZ(
+            player.group.position.x,
+            player.group.position.z,
+            lockedTargetPos.x,
+            lockedTargetPos.z,
+          );
         } else if (moveMag > 0.05) {
-          player.group.rotation.y = Math.atan2(-moveDirX, -moveDirZ);
+          player.group.rotation.y = yawFromDirectionXZ(moveDirX, moveDirZ);
         }
         player.startAttack(PLAYER_ATTACKS.heavy, 0);
         return;
@@ -335,15 +334,13 @@ export class PlayerLocomotion {
     // 1. Active 180° Pivot Inertia State
     if (player.isPivot180) {
       player.pivot180Timer -= delta;
-      player.velocity.x *= Math.max(0, 1.0 - delta * 6.5);
-      player.velocity.z *= Math.max(0, 1.0 - delta * 6.5);
+      const pivotDamp = 1 - expAlpha(6.5, delta);
+      player.velocity.x *= pivotDamp;
+      player.velocity.z *= pivotDamp;
       player.group.position.x += player.velocity.x * delta;
       player.group.position.z += player.velocity.z * delta;
 
-      let diff = player.pivotTargetYaw - player.group.rotation.y;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      player.group.rotation.y += diff * Math.min(1.0, delta * 18.0);
+      player.group.rotation.y = lerpYawTowards(player.group.rotation.y, player.pivotTargetYaw, delta * 18.0);
 
       if (player.pivot180Timer <= 0) {
         player.isPivot180 = false;
@@ -362,8 +359,9 @@ export class PlayerLocomotion {
         player.isRunStopping = false;
       } else {
         player.runStopTimer -= delta;
-        player.velocity.x *= Math.max(0, 1.0 - delta * 7.5);
-        player.velocity.z *= Math.max(0, 1.0 - delta * 7.5);
+        const stopDamp = 1 - expAlpha(7.5, delta);
+        player.velocity.x *= stopDamp;
+        player.velocity.z *= stopDamp;
         player.group.position.x += player.velocity.x * delta;
         player.group.position.z += player.velocity.z * delta;
 
@@ -403,7 +401,7 @@ export class PlayerLocomotion {
         if (dotDir < -0.65) {
           player.isPivot180 = true;
           player.pivot180Timer = 0.28;
-          player.pivotTargetYaw = Math.atan2(-normDirX, -normDirZ);
+          player.pivotTargetYaw = yawFromDirectionXZ(normDirX, normDirZ);
           player.wasSprinting = false;
           player.playAction('turn_180', 0.08, THREE.LoopOnce, true, 1.0);
           return;
@@ -425,19 +423,16 @@ export class PlayerLocomotion {
       // While locked on, holding Sprint temporarily breaks target-facing lock for free 360° sprinting.
       // Releasing Sprint smoothly re-aligns back toward the locked target.
       if (lockedTargetPos && !isSprinting) {
-        const dx = lockedTargetPos.x - player.group.position.x;
-        const dz = lockedTargetPos.z - player.group.position.z;
-        const targetAngle = Math.atan2(-dx, -dz);
-        let diff = targetAngle - player.group.rotation.y;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        player.group.rotation.y += diff * Math.min(1.0, delta * 12.0);
+        const targetAngle = yawToTargetXZ(
+          player.group.position.x,
+          player.group.position.z,
+          lockedTargetPos.x,
+          lockedTargetPos.z,
+        );
+        player.group.rotation.y = lerpYawTowards(player.group.rotation.y, targetAngle, delta * 12.0);
       } else {
-        const targetAngle = Math.atan2(-player.velocity.x, -player.velocity.z);
-        let diff = targetAngle - player.group.rotation.y;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        player.group.rotation.y += diff * Math.min(1.0, delta * 14.0);
+        const targetAngle = yawFromDirectionXZ(player.velocity.x, player.velocity.z);
+        player.group.rotation.y = lerpYawTowards(player.group.rotation.y, targetAngle, delta * 14.0);
       }
 
       player.state = 'moving';
@@ -454,13 +449,11 @@ export class PlayerLocomotion {
         if (lockedTargetPos) {
           // Compute character-relative movement direction for 4-way strafing
           const charYaw = player.group.rotation.y;
-          const charFwdX = -Math.sin(charYaw);
-          const charFwdZ = -Math.cos(charYaw);
-          const charRightX = Math.cos(charYaw);
-          const charRightZ = -Math.sin(charYaw);
+          forwardFromYawXZ(charYaw, _charFwdScratch);
+          rightFromYawXZ(charYaw, _charRightScratch);
 
-          const dotFwd = normDirX * charFwdX + normDirZ * charFwdZ;
-          const dotRight = normDirX * charRightX + normDirZ * charRightZ;
+          const dotFwd = normDirX * _charFwdScratch.x + normDirZ * _charFwdScratch.z;
+          const dotRight = normDirX * _charRightScratch.x + normDirZ * _charRightScratch.z;
 
           if (Math.abs(dotFwd) >= Math.abs(dotRight)) {
             targetAnim = dotFwd >= 0 ? 'walk' : 'walk_backward';
@@ -496,13 +489,13 @@ export class PlayerLocomotion {
       player.state = 'idle';
 
       if (lockedTargetPos) {
-        const dx = lockedTargetPos.x - player.group.position.x;
-        const dz = lockedTargetPos.z - player.group.position.z;
-        const targetAngle = Math.atan2(-dx, -dz);
-        let diff = targetAngle - player.group.rotation.y;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        player.group.rotation.y += diff * Math.min(1.0, delta * 10.0);
+        const targetAngle = yawToTargetXZ(
+          player.group.position.x,
+          player.group.position.z,
+          lockedTargetPos.x,
+          lockedTargetPos.z,
+        );
+        player.group.rotation.y = lerpYawTowards(player.group.rotation.y, targetAngle, delta * 10.0);
       }
 
       const currentAnim = player.isUpperBodyOverride ? player.currentLowerActionName : player.currentActionName;

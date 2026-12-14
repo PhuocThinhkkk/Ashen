@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { forwardFromYawXZ } from '../math/SpatialMath';
 import {
   BatchedRenderer,
   ParticleSystem,
@@ -320,7 +321,7 @@ export class VFXSystem {
   ): void {
     if (!SettingsManager.getInstance().data.vfx.slashArcs) return;
 
-    _slashFwdScratch.set(-Math.sin(rotationY), 0, -Math.cos(rotationY));
+    forwardFromYawXZ(rotationY, _slashFwdScratch);
     _slashOriginScratch
       .copy(characterPos)
       .addScaledVector(_slashFwdScratch, isBoss ? 1.1 : 0.6);

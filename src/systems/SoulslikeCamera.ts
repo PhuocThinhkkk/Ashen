@@ -1,4 +1,12 @@
 import * as THREE from 'three';
+import {
+  clampCircleXZ,
+  expAlpha,
+  forwardFromYawXZ,
+  lerpYawTowards,
+  rightFromYawXZ,
+  yawToTargetXZ,
+} from '../math/SpatialMath';
 
 export interface CameraConfig {
   defaultDistance: number;
@@ -120,6 +128,24 @@ export class SoulslikeCamera {
   }
 
   /**
+   * [Purpose]: Computes desired camera position from spherical orbit coordinates and clamps against floor and arena perimeter.
+   */
+  private computeSphericalDesiredPos(heightOffset: number, arenaRadius: number): void {
+    const cosPitch = Math.cos(this.pitch);
+    const sinPitch = Math.sin(this.pitch);
+    const sinYaw = Math.sin(this.yaw);
+    const cosYaw = Math.cos(this.yaw);
+
+    this.desiredPos.set(
+      this.focus.x + this.distance * cosPitch * sinYaw,
+      this.focus.y + this.distance * sinPitch + heightOffset,
+      this.focus.z + this.distance * cosPitch * cosYaw,
+    );
+    this.desiredPos.y = Math.max(this.desiredPos.y, MIN_CAMERA_FLOOR_HEIGHT);
+    clampCircleXZ(this.desiredPos, arenaRadius - ARENA_CAMERA_EDGE_MARGIN);
+  }
+
+  /**
    * [Purpose]: Immediately snaps camera position and orientation behind target player without smoothing lag.
    * @condition Called during encounter reset, player respawn, or initial level scene bootstrap.
    * @param playerPos Target player world position vector; arenaRadius Arena boundary constraint (m).
@@ -129,25 +155,7 @@ export class SoulslikeCamera {
     this.focus.set(playerPos.x, playerPos.y + FREE_FOCUS_HEIGHT_OFFSET, playerPos.z);
     this.distance = this.config.defaultDistance;
 
-    const cosPitch = Math.cos(this.pitch);
-    const sinPitch = Math.sin(this.pitch);
-    const sinYaw = Math.sin(this.yaw);
-    const cosYaw = Math.cos(this.yaw);
-
-    this.desiredPos.set(
-      this.focus.x + this.distance * cosPitch * sinYaw,
-      this.focus.y + this.distance * sinPitch,
-      this.focus.z + this.distance * cosPitch * cosYaw,
-    );
-    this.desiredPos.y = Math.max(this.desiredPos.y, MIN_CAMERA_FLOOR_HEIGHT);
-
-    const maxCamR = arenaRadius - ARENA_CAMERA_EDGE_MARGIN;
-    const rDistSq = this.desiredPos.x * this.desiredPos.x + this.desiredPos.z * this.desiredPos.z;
-    if (rDistSq > maxCamR * maxCamR) {
-      const rDist = Math.sqrt(rDistSq);
-      this.desiredPos.x = (this.desiredPos.x / rDist) * maxCamR;
-      this.desiredPos.z = (this.desiredPos.z / rDist) * maxCamR;
-    }
+    this.computeSphericalDesiredPos(0, arenaRadius);
 
     this.currentPos.copy(this.desiredPos);
     this.camera.position.copy(this.currentPos);
@@ -176,14 +184,9 @@ export class SoulslikeCamera {
       // Lock-on yaw tracks direction towards target
       const dx = this.lockedTarget.x - playerPos.x;
       const dz = this.lockedTarget.z - playerPos.z;
-      const dist = Math.sqrt(dx * dx + dz * dz);
-      const targetYaw = Math.atan2(-dx, -dz);
-
-      // Smoothly interpolate yaw to target angle
-      let diff = targetYaw - this.yaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * Math.min(1.0, delta * LOCK_ON_CAMERA_OFFSETS.yawLerpSpeed);
+      const dist = Math.hypot(dx, dz);
+      const targetYaw = yawToTargetXZ(playerPos.x, playerPos.z, this.lockedTarget.x, this.lockedTarget.z);
+      this.yaw = lerpYawTowards(this.yaw, targetYaw, delta * LOCK_ON_CAMERA_OFFSETS.yawLerpSpeed);
 
       // Dynamic distance and pitch based on range
       const targetDist = THREE.MathUtils.clamp(
@@ -208,33 +211,12 @@ export class SoulslikeCamera {
     }
 
     // Smooth focus tracking
-    const followSmoothing = 1 - Math.exp(-delta / Math.max(0.001, this.config.followLag));
+    const followSmoothing = expAlpha(1 / Math.max(0.001, this.config.followLag), delta);
     this.focus.lerp(this.targetFocus, followSmoothing);
 
     // 2. Compute Desired Camera Position from Spherical Coordinates
-    const cosPitch = Math.cos(this.pitch);
-    const sinPitch = Math.sin(this.pitch);
-    const sinYaw = Math.sin(this.yaw);
-    const cosYaw = Math.cos(this.yaw);
     const heightOffset = locked ? LOCK_ON_CAMERA_OFFSETS.cameraHeightOffset : 0;
-
-    this.desiredPos.set(
-      this.focus.x + this.distance * cosPitch * sinYaw,
-      this.focus.y + this.distance * sinPitch + heightOffset,
-      this.focus.z + this.distance * cosPitch * cosYaw,
-    );
-
-    // Prevent clipping through floor
-    this.desiredPos.y = Math.max(this.desiredPos.y, MIN_CAMERA_FLOOR_HEIGHT);
-
-    // Prevent clipping outside arena boundary
-    const maxCamR = arenaRadius - ARENA_CAMERA_EDGE_MARGIN;
-    const rDistSq = this.desiredPos.x * this.desiredPos.x + this.desiredPos.z * this.desiredPos.z;
-    if (rDistSq > maxCamR * maxCamR) {
-      const rDist = Math.sqrt(rDistSq);
-      this.desiredPos.x = (this.desiredPos.x / rDist) * maxCamR;
-      this.desiredPos.z = (this.desiredPos.z / rDist) * maxCamR;
-    }
+    this.computeSphericalDesiredPos(heightOffset, arenaRadius);
 
     // Smooth camera motion
     this.currentPos.lerp(this.desiredPos, followSmoothing * 1.2);
@@ -257,12 +239,10 @@ export class SoulslikeCamera {
   }
 
   public getForwardVector(target: THREE.Vector3): THREE.Vector3 {
-    target.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).normalize();
-    return target;
+    return forwardFromYawXZ(this.yaw, target);
   }
 
   public getRightVector(target: THREE.Vector3): THREE.Vector3 {
-    target.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).normalize();
-    return target;
+    return rightFromYawXZ(this.yaw, target);
   }
 }

@@ -2,12 +2,23 @@
 
 This document provides essential instructions, architectural guidelines, and skill references for any AI agent working on this codebase.
 
+> **STRICT ARCHITECTURAL MANDATE:** Before designing, refactoring, or adding any system, read [`DESIGN_PHILOSOPHY.md`](file:///c:/Users/hp/projects/app/souls-browser/DESIGN_PHILOSOPHY.md) and [`ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/ARCHITECTURE.md). All code must strictly follow their design patterns (Flat Composition, Pre-Allocated State+Strategy, Frozen Flyweight configs, Typed Primitive Observers, Data-Driven tables, Centralized zero-alloc math) and locked 60 FPS hot-loop invariants.
+
+---
+
+## 0. Mandatory Pre-Implementation Architecture Alignment
+
+**ALWAYS ask the user about the architecture to implement for the next step before writing code** whenever starting a refactor slice, new gameplay/engine module, or multi-file architectural change:
+1. Propose the concrete next slice (target files, module seams, design pattern, config placement, and what existing behavior stays unchanged).
+2. Explicitly ask the user to confirm or adjust the architectural approach for that step before making file edits.
+3. Execute only one focused, reversible slice at a time (`Baseline -> Align on Architecture -> Implement Slice -> Verify Build/Tests/Profiler -> Update ARCHITECTURE.md`).
+
 ---
 
 ## 1. Project Overview & Architecture
 
 - **Stack:** Three.js (`^0.184.0`), TypeScript (strict mode), Vite (`^8.3.6`), Playwright (`^1.60.0`), Web Audio API, `three.quarks` (`^0.17.1`).
-- **Design Philosophy:** Elden Ring / Dark Souls third-person boss encounter running locally in the browser at a locked 60 FPS.
+- **Design Philosophy:** Elden Ring / Dark Souls third-person boss encounter running locally in the browser at a locked 60 FPS. See [`DESIGN_PHILOSOPHY.md`](file:///c:/Users/hp/projects/app/souls-browser/DESIGN_PHILOSOPHY.md) for strict architecture & pattern rules.
 - **Fixed Timestep Simulation:** 60Hz update loop in `src/core/Loop.ts` decoupling game logic from display framerate.
 - **Root Motion Combat Kinematics:** Movements and attacks are driven by `src/combat/KinematicCombatController.ts`.
 
@@ -19,6 +30,9 @@ Specialized domain skills, design references, and scripts are maintained in the 
 
 | Skill Directory | Focus Area | Key References to Read |
 | :--- | :--- | :--- |
+| [`.agents/skills/browser-game-architect/`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/browser-game-architect/SKILL.md) | **Design patterns & 60fps architecture** (Flat Composition, State+Strategy, Flyweights, zero-alloc hot loops) | [`DESIGN_PHILOSOPHY.md`](file:///c:/Users/hp/projects/app/souls-browser/DESIGN_PHILOSOPHY.md), [`ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/ARCHITECTURE.md) |
+| [`.agents/skills/code-simplification/`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/code-simplification/SKILL.md) | Consolidating duplicated logic, flattening nesting, preserving exact behavior | — |
+| [`.agents/skills/performance-optimization/`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/performance-optimization/SKILL.md) | Bottleneck diagnosis, baseline-first optimization workflow | — |
 | [`.agents/skills/threejs-gameplay-systems/`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/threejs-gameplay-systems/SKILL.md) | Combat mechanics, locomotion feel, state machines, encounters, hitstop | [`references/game-feel.md`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/threejs-gameplay-systems/references/game-feel.md), [`references/genre-design.md`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/threejs-gameplay-systems/references/genre-design.md) |
 | [`.agents/skills/threejs-aaa-graphics-builder/`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/threejs-aaa-graphics-builder/SKILL.md) | Lighting, materials, PBR shaders, particle systems, post-processing | [`references/shader-cookbook.md`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/threejs-aaa-graphics-builder/references/shader-cookbook.md) |
 | [`.agents/skills/threejs-game-ui-designer/`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/threejs-game-ui-designer/SKILL.md) | Dark-fantasy HUD, health bars, typography, responsive layout (0% emojis) | [`references/ui-patterns.md`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/threejs-game-ui-designer/references/ui-patterns.md) |

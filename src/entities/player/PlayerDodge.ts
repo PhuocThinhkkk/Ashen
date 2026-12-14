@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DODGE_CONFIG } from '../../combat/KinematicData';
 import type { CombatInputs } from '../../core/types';
+import { cameraMoveXZ, forwardFromYawXZ, yawFromDirectionXZ } from '../../math/SpatialMath';
 import type { PlayerCharacter } from '../PlayerCharacter';
 
 const _dodgeFlashColor = new THREE.Color(0xff4433);
@@ -28,27 +29,13 @@ export class PlayerDodgeHandler {
     if (explicitDirection) {
       player.dodgeDirection.copy(explicitDirection).normalize();
     } else if (inputs && inputs.move.lengthSq() > 0.05) {
-      const sinYaw = Math.sin(cameraYaw);
-      const cosYaw = Math.cos(cameraYaw);
-      const fwdX = -sinYaw;
-      const fwdZ = -cosYaw;
-      const rightX = cosYaw;
-      const rightZ = -sinYaw;
-
-      player.dodgeDirection.set(
-        inputs.move.x * rightX - inputs.move.y * fwdX,
-        0,
-        inputs.move.x * rightZ - inputs.move.y * fwdZ,
-      ).normalize();
+      cameraMoveXZ(inputs.move.x, inputs.move.y, cameraYaw, player.dodgeDirection).normalize();
     } else {
-      player.dodgeDirection.set(
-        Math.sin(player.group.rotation.y),
-        0,
-        Math.cos(player.group.rotation.y),
-      ).normalize();
+      // Neutral dodge backsteps opposite to current facing
+      forwardFromYawXZ(player.group.rotation.y, player.dodgeDirection).negate();
     }
 
-    player.group.rotation.y = Math.atan2(-player.dodgeDirection.x, -player.dodgeDirection.z);
+    player.group.rotation.y = yawFromDirectionXZ(player.dodgeDirection.x, player.dodgeDirection.z);
     player.playFullBodyAction('dodge', 0.04, THREE.LoopOnce, true, 1.0);
     if (player.upperBodyAction) {
       player.upperBodyAction.time = 0;

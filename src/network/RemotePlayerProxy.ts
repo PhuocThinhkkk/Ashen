@@ -11,6 +11,11 @@ import {
 import type { WeaponBladeSegment, BodyCapsule } from '../combat/WeaponCollisionSystem';
 import type { PlayerSyncData } from './NetworkManager';
 import type { VFXSystem } from '../systems/VFXSystem';
+import { forwardFromYawXZ, lerpYawTowards } from '../math/SpatialMath';
+
+const _remoteFwdScratch = new THREE.Vector3();
+const _remoteBaseScratch = new THREE.Vector3();
+const _remoteTipScratch = new THREE.Vector3();
 
 export class RemotePlayerProxy {
   public readonly group = new THREE.Group();
@@ -212,10 +217,7 @@ export class RemotePlayerProxy {
     // 1. Smooth hermite/lerp interpolation toward remote target
     this.group.position.lerp(this.targetPosition, Math.min(1.0, delta * 16.0));
 
-    let diff = this.targetRotationY - this.group.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    this.group.rotation.y += diff * Math.min(1.0, delta * 16.0);
+    this.group.rotation.y = lerpYawTowards(this.group.rotation.y, this.targetRotationY, delta * 16.0);
 
     // 2. Update animation mixer & matrices
     this.mixer?.update(delta);
@@ -236,21 +238,17 @@ export class RemotePlayerProxy {
   }
 
   public getWeaponBladeSegment(
-    outBase = new THREE.Vector3(),
-    outTip = new THREE.Vector3(),
+    outBase = _remoteBaseScratch,
+    outTip = _remoteTipScratch,
   ): WeaponBladeSegment {
     if (this.bladeBaseLocator.parent && this.bladeTipLocator.parent) {
       this.bladeBaseLocator.getWorldPosition(outBase);
       this.bladeTipLocator.getWorldPosition(outTip);
       return { base: outBase, tip: outTip, radius: 0.16 };
     }
-    const fwd = new THREE.Vector3(
-      -Math.sin(this.group.rotation.y),
-      0,
-      -Math.cos(this.group.rotation.y),
-    );
-    outBase.copy(this.group.position).add(new THREE.Vector3(0, 1.0, 0));
-    outTip.copy(outBase).addScaledVector(fwd, 1.4);
+    forwardFromYawXZ(this.group.rotation.y, _remoteFwdScratch);
+    outBase.set(this.group.position.x, this.group.position.y + 1.0, this.group.position.z);
+    outTip.copy(outBase).addScaledVector(_remoteFwdScratch, 1.4);
     return { base: outBase, tip: outTip, radius: 0.16 };
   }
 

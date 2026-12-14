@@ -7,6 +7,12 @@ import type { BossCharacter, BossDodgeDirection } from '../BossCharacter';
 import { BossArenaNavHelper, type SmartJumpDirectionResult } from './ai/BossArenaNavHelper';
 import { BossActionRunner } from './actions/BossActionRunner';
 import { FULL_BODY_EXEMPT_CLIPS, type BossActionHost } from './actions/IBossAction';
+import {
+  forwardFromYawXZ,
+  rightFromYawXZ,
+  wrapAngleRad,
+  yawToTargetXZ,
+} from '../../math/SpatialMath';
 
 export { FULL_BODY_EXEMPT_CLIPS };
 
@@ -425,13 +431,13 @@ export class BossAI implements BossActionHost {
 
   public isFacingTarget(playerPos: THREE.Vector3, maxAngleRad = 0.38): boolean {
     const b = this.boss;
-    const dx = playerPos.x - b.group.position.x;
-    const dz = playerPos.z - b.group.position.z;
-    const targetAngle = Math.atan2(-dx, -dz);
-    let diff = targetAngle - b.group.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    return Math.abs(diff) <= maxAngleRad;
+    const targetAngle = yawToTargetXZ(
+      b.group.position.x,
+      b.group.position.z,
+      playerPos.x,
+      playerPos.z,
+    );
+    return Math.abs(wrapAngleRad(targetAngle - b.group.rotation.y)) <= maxAngleRad;
   }
 
   private evaluateNextGoalByDistance(
@@ -629,8 +635,7 @@ export class BossAI implements BossActionHost {
         if (!this.isFacingTarget(player.position, 0.70)) {
           b.faceTarget(player.position, this.maxTurnRate, dt, false);
           if (dist < BOSS_CONFIG.minCombatSpacing) {
-            const yaw = b.group.rotation.y;
-            _vFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+            forwardFromYawXZ(b.group.rotation.y, _vFwd);
             const backSpeed = (b.isPhase2 ? BOSS_CONFIG.strafeSpeedPhase2 : BOSS_CONFIG.strafeSpeedPhase1) * 0.75;
             b.group.position.addScaledVector(_vFwd, -backSpeed * dt);
             b.updateLocomotionWeights(dt, 0, -0.8);
@@ -666,8 +671,8 @@ export class BossAI implements BossActionHost {
 
         const currentStrafeDir: 1 | -1 = activeSubgoal.strafeDir ?? this.strafeDir;
         const yaw = b.group.rotation.y;
-        _vFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
-        _vRight.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
+        forwardFromYawXZ(yaw, _vFwd);
+        rightFromYawXZ(yaw, _vRight);
         _vStrafe.copy(_vRight).multiplyScalar(currentStrafeDir);
 
         // 3. Short raycaster (~2m) in active strafe direction every frame
@@ -753,8 +758,7 @@ export class BossAI implements BossActionHost {
           : b.isPhase2
             ? BOSS_CONFIG.approachSpeedPhase2
             : BOSS_CONFIG.approachSpeedPhase1;
-        const yaw = b.group.rotation.y;
-        _vFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+        forwardFromYawXZ(b.group.rotation.y, _vFwd);
 
         b.group.position.addScaledVector(_vFwd, speed * dt);
 

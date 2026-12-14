@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clampCircleXZ } from '../math/SpatialMath';
 import { createGLTFLoader } from '../utils/ModelLoader';
 import { SettingsManager } from '../systems/SettingsManager';
 import { getAssetUrl } from '../utils/assetPath';
@@ -426,15 +427,7 @@ export class Arena {
    * @returns True if position breached arena perimeter and was clamped, false if within bounds.
    */
   public clampToArena(position: THREE.Vector3, entityRadius = 0.6): boolean {
-    const maxR = this.radius - entityRadius - 0.5;
-    const distSq = position.x * position.x + position.z * position.z;
-    if (distSq > maxR * maxR) {
-      const dist = Math.sqrt(distSq);
-      position.x = (position.x / dist) * maxR;
-      position.z = (position.z / dist) * maxR;
-      return true;
-    }
-    return false;
+    return clampCircleXZ(position, this.radius - entityRadius - 0.5);
   }
 
   private createPlainTexture(): THREE.CanvasTexture {

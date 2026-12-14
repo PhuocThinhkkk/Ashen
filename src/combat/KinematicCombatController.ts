@@ -7,6 +7,7 @@ import {
 import { ModelLoader } from '../utils/ModelLoader';
 import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
 import { BOSS_CONFIG } from '../entities/boss/BossAI';
+import { forwardFromYawXZ } from '../math/SpatialMath';
 
 const _kcForwardScratch = new THREE.Vector3();
 const _kcFallbackRootMotion = new THREE.Vector3();
@@ -333,9 +334,7 @@ export class KinematicCombatController {
       // 2. TimeScale-invariant analytical Root Motion Extraction for attack_jump & directional dodge jumps
       // Evaluates cumulative displacement D(animTime) so movement tracks the airborne arc with zero skating
       if (cfg.rootMotion.type === 'Root Motion' && cfg.id === 'attack_jump') {
-        _kcForwardScratch
-          .set(-Math.sin(characterFacingRotationY), 0, -Math.cos(characterFacingRotationY))
-          .normalize();
+        forwardFromYawXZ(characterFacingRotationY, _kcForwardScratch);
 
         const deltaDist =
           this.evalJumpDisplacement(time, cfg, this.jumpTargetDistance) -
@@ -344,9 +343,7 @@ export class KinematicCombatController {
           this.pendingRootMotionDelta.addScaledVector(_kcForwardScratch, deltaDist);
         }
       } else if (cfg.rootMotion.type === 'Root Motion' && cfg.id === 'attack_slide') {
-        _kcForwardScratch
-          .set(-Math.sin(characterFacingRotationY), 0, -Math.cos(characterFacingRotationY))
-          .normalize();
+        forwardFromYawXZ(characterFacingRotationY, _kcForwardScratch);
 
         const deltaDist =
           this.evalSlideDisplacement(time, cfg, BOSS_ATTACK_CONFIG.slide.distance) -
