@@ -4,6 +4,7 @@
 
 - **Fixed Timestep Loop ([`src/core/Loop.ts`](src/core/Loop.ts)):** Decouples 60Hz fixed simulation (`fixedDt = 1/60`) from display refresh rates. `onFrameStart` invokes `PerformanceProfiler.beginFrame()` at the true start of each frame so `wallFps` and `cpuTimeMs` match actual browser frame intervals.
 - **Zero-Allocation Spatial Math ([`src/math/SpatialMath.ts`](src/math/SpatialMath.ts)):** Centralizes shortest-arc yaw wrapping (`wrapAngleRad`), XZ target yaw (`yawToTargetXZ`, `yawFromDirectionXZ`), yaw stepping/lerping (`rotateYawTowards`, `lerpYawTowards`), XZ forward/right basis vectors, camera-relative movement projection (`cameraMoveXZ`), circular arena clamping (`clampCircleXZ`), and frame-rate-independent damping (`expAlpha`) across Player, Boss, Camera (`SoulslikeCamera`), Arena, Collision, VFX, and `RemotePlayerProxy`.
+- **Shared Rig Assembler ([`src/utils/CharacterRigAssembler.ts`](src/utils/CharacterRigAssembler.ts)):** Centralizes GLTF character loading, target-height scaling, `-Z` forward alignment, debug helper mesh hiding, dark-fantasy PBR fixes, cloak controller binding, right/left-hand & spine bone socket resolution, weapon socket attachment, and contact shadow creation across `PlayerCharacter`, `BossCharacter`, and `RemotePlayerProxy`.
 - **Root-Motion Kinematics ([`src/combat/KinematicCombatController.ts`](src/combat/KinematicCombatController.ts)):** Drives ground lunge displacements, slide curves, jump arcs, hitboxes, and trail windows deterministically from animation clip time without allocating per-frame math objects.
 - **Game Orchestrator ([`src/game/Game.ts`](src/game/Game.ts)):** Wires Three.js scene, renderer, pre-warmed VFX/audio pools, pre-allocated `collisionContext`, and `BossCombatSignalBus` callbacks.
 
@@ -66,7 +67,34 @@ src/
 
 ---
 
-## 3. Mandatory 60fps Hot-Loop Invariants
+## 3. Player Entity Architecture
+
+`PlayerCharacter` ([`src/entities/PlayerCharacter.ts`](src/entities/PlayerCharacter.ts)) follows the same **flat composition + pre-allocated State+Strategy + frozen Flyweight** architecture as `BossCharacter`, with pass-through accessors preserving compatibility with HUD, collision, and Playwright test hooks:
+
+```text
+src/
+├── config/player/
+│   └── player.config.ts                   # Frozen PLAYER_CONFIG flyweight (stats, physics, locomotion, combat, dodge, flask)
+└── entities/player/
+    ├── PlayerDualLayerAnimator.ts         # Upper/lower split clip mixer, normalized sync, T-pose guard
+    ├── PlayerSpineTilt.ts                 # Procedural target-lock spine pitch tilt
+    ├── HealingFlask.ts                    # Estus flask mesh & left-hand socket helper
+    ├── combat/
+    │   └── PlayerCombatState.ts           # HP, stamina, PlayerLifecycleState & PlayerAttackPhaseCode const enums, overlay flags
+    └── actions/
+        ├── IPlayerAction.ts               # PlayerActionKind const enum, PlayerActionContext, IPlayerAction
+        ├── PlayerActionRunner.ts          # Pre-allocates & dispatches action strategies + Estus overlay
+        ├── PlayerDrinkController.ts       # Concurrent Estus sip overlay (strictly decrements charges at 55% progress)
+        ├── PlayerDodgeAction.ts           # Roll startup/i-frames/recovery + roll-cancel drink interruption
+        ├── PlayerAttackAction.ts          # Ground combo chains, recovery dodge-cancel, mid-air attack start
+        ├── PlayerStaggerAction.ts         # Damage intake, hit stagger velocity damping, knockback, death transition
+        ├── PlayerJumpAction.ts            # Jump impulse, gravity integration, landing dust/audio, mid-air attack lunge
+        └── PlayerLocomotionAction.ts      # Walk, sprint, 4-way lock-on strafe, 180° pivot inertia, run-stop slide
+```
+
+---
+
+## 4. Mandatory 60fps Hot-Loop Invariants
 
 Every future edit to combat, boss actions, animation, HUD, or VFX must preserve these verified invariants:
 
@@ -79,7 +107,7 @@ Every future edit to combat, boss actions, animation, HUD, or VFX must preserve 
 
 ---
 
-## 4. Performance Verification Baseline
+## 5. Performance Verification Baseline
 
 Run the standalone stress recorder and report analyzer after any hot-loop, animation, VFX, or HUD change:
 

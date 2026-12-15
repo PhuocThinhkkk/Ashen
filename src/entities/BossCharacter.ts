@@ -4,12 +4,7 @@ import { HitboxVisualDebugger } from '../combat/HitboxVisualDebugger';
 import { KinematicCombatController } from '../combat/KinematicCombatController';
 import type { AudioSystem } from '../systems/AudioSystem';
 import type { VFXSystem } from '../systems/VFXSystem';
-import { ModelLoader } from '../utils/ModelLoader';
-import {
-  DEFAULT_BOSS_WEAPON_SOCKET,
-  loadSocketConfig,
-  applyWeaponSocketTransform,
-} from '../combat/WeaponSocketConfig';
+import { DEFAULT_BOSS_WEAPON_SOCKET } from '../combat/WeaponSocketConfig';
 import type { WeaponBladeSegment, BodyCapsule } from '../combat/WeaponCollisionSystem';
 import { BossAI, BOSS_CONFIG, type PlayerCombatSnapshot } from './boss/BossAI';
 import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
@@ -29,7 +24,11 @@ import {
 } from './boss/combat/BossCombatSignals';
 import { BossLocomotionAnimator, type BossLocomotionWeights } from './boss/animation/BossLocomotionAnimator';
 import { CloakTrackController } from '../utils/CloakTrackController';
-import { applyDarkFantasyMaterialFixes, createContactShadowMesh } from '../utils/DarkEnvironment';
+import {
+  assembleCharacterRig,
+  attachWeaponToSocket,
+  ensureContactShadow,
+} from '../utils/CharacterRigAssembler';
 import { BossUpperLowerBodyController } from './boss/animation/BossUpperLowerBodyController';
 import { BossActionRunner } from './boss/actions/BossActionRunner';
 import { BossTwoHandIK } from './boss/BossTwoHandIK';
@@ -407,83 +406,36 @@ export class BossCharacter {
     // 3. Ensure Weapon (lower_orc_great_sword.glb) is loaded
     await this.weapon.ensureLoaded();
 
-    // 4. Load GLTF model dynamically via ModelLoader / SkinRegistry
-    const skinEntry = ModelLoader.getSkinEntry('boss', modelId);
-    const resolvedId = skinEntry?.id ?? modelId;
-    const bossGltf = await ModelLoader.loadModel('boss', resolvedId);
-    this.modelScene = bossGltf.scene;
-    this.rawClips = bossGltf.animations;
-
-    // Scale to 1.2x height (2.94m) and align forward orientation (-Z)
-    const rawBox = new THREE.Box3().setFromObject(this.modelScene);
-    const rawSize = new THREE.Vector3();
-    rawBox.getSize(rawSize);
-    const scaleFactor = BOSS_TARGET_HEIGHT_METERS / (rawSize.y || 1);
-    this.modelScene.scale.set(scaleFactor, scaleFactor, scaleFactor);
-    this.modelScene.rotation.y = Math.PI;
-    this.modelScene.updateMatrixWorld(true);
-
-    // Hide debug helper meshes (white hemispherical geometry, cylinders, helper shapes)
-    this.modelScene.traverse((obj) => {
-      const lower = obj.name.toLowerCase();
-      if (
-        lower.includes('icosphere') ||
-        lower.includes('cylinder') ||
-        lower.includes('hand_shape') ||
-        lower.includes('plane')
-      ) {
-        obj.visible = false;
-      }
-      if (obj instanceof THREE.Mesh) {
-        if (
-          lower.includes('icosphere') ||
-          lower.includes('cylinder') ||
-          lower.includes('hand_shape') ||
-          lower.includes('plane')
-        ) {
-          obj.visible = false;
-        } else {
-          obj.castShadow = true;
-          obj.receiveShadow = true;
-        }
-      }
+    // 4. Load & assemble Boss GLTF rig via CharacterRigAssembler
+    const assembled = await assembleCharacterRig({
+      entityType: 'boss',
+      modelId,
+      targetHeightMeters: BOSS_TARGET_HEIGHT_METERS,
+      cloakController: this.cloakController,
     });
+    const { resolvedId, skinEntry, gltf } = assembled;
+    this.modelScene = assembled.modelScene;
+    this.rawClips = gltf.animations;
+    this.handBone = assembled.handBone;
+    this.mixer = assembled.mixer;
 
-    applyDarkFantasyMaterialFixes(this.modelScene);
-
-    // 4. Locate target socket hand bone (specifically mixamorig:RightHand, RightHand, PalmR)
-    this.cloakController.bind(this.modelScene, {
-      colliderScale: skinEntry?.colliderScale,
-      clothOverrides: skinEntry?.clothOverrides,
-    });
-    this.handBone = ModelLoader.findSocketBone(this.modelScene, [
-      'mixamorig:RightHand',
-      'mixamorigRightHand',
-      'RightHand',
-      'hand.R',
-      'handR',
-      'Palm.R',
-      'PalmR',
-    ]);
     if (!this.handBone) {
       console.warn(`[BossCharacter] Hand socket bone not found in model "${modelId}".`);
     }
 
     // 5. Parent Greatsword directly to hand bone node with local rotation/position offsets
-    if (this.handBone) {
-      const socketCfg = skinEntry?.weaponSocket ?? loadSocketConfig('boss', DEFAULT_BOSS_WEAPON_SOCKET);
-      applyWeaponSocketTransform(this.greatswordGroup, socketCfg, this.handBone, this.modelScene.scale.x);
-      this.handBone.add(this.greatswordGroup);
-      this.swordHitboxDebugger.attachToBone(this.handBone);
-      this.handBone.updateMatrixWorld(true);
-      this.greatswordGroup.updateMatrixWorld(true);
-      this.bladeHitbox.updateMatrixWorld(true);
-    }
+    attachWeaponToSocket({
+      handBone: this.handBone,
+      weapon: this.greatswordGroup,
+      socketStorageKey: 'boss',
+      defaultSocket: DEFAULT_BOSS_WEAPON_SOCKET,
+      skinSocket: skinEntry?.weaponSocket,
+      modelSceneScale: this.modelScene.scale.x,
+      hitboxDebugger: this.swordHitboxDebugger,
+      extraMatrixTarget: this.bladeHitbox,
+    });
 
-    // 6. Setup Animation Mixer with standardized clips
-    this.mixer = new THREE.AnimationMixer(this.modelScene);
-
-    // 7. Setup Kinematic Combat Controller & bind armature
+    // 6. Setup Kinematic Combat Controller & bind armature
     this.kinematicController = new KinematicCombatController(this.mixer);
     this.kinematicController.bindArmature(this.modelScene);
     this.twoHandIK.bindArmature(this.modelScene);
@@ -499,14 +451,16 @@ export class BossCharacter {
       this.modelScene,
       this.rawClips,
       this.kinematicController,
-      bossGltf.animations,
+      gltf.animations,
     );
 
     this.group.add(this.modelScene);
-    if (!this.contactShadow) {
-      this.contactShadow = createContactShadowMesh(1.45 * BOSS_SCALE_MULTIPLIER, 0.52);
-      this.group.add(this.contactShadow);
-    }
+    this.contactShadow = ensureContactShadow(
+      this.group,
+      this.contactShadow,
+      1.45 * BOSS_SCALE_MULTIPLIER,
+      0.52,
+    );
     this.currentModelId = resolvedId;
     this.isLoaded = true;
   }

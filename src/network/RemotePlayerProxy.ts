@@ -3,11 +3,8 @@ import { createGLTFLoader } from '../utils/ModelLoader';
 import { ModelLoader } from '../utils/ModelLoader';
 import { getAssetUrl } from '../utils/assetPath';
 import { HitboxVisualDebugger } from '../combat/HitboxVisualDebugger';
-import {
-  DEFAULT_PLAYER_WEAPON_SOCKET,
-  loadSocketConfig,
-  applyWeaponSocketTransform,
-} from '../combat/WeaponSocketConfig';
+import { DEFAULT_PLAYER_WEAPON_SOCKET } from '../combat/WeaponSocketConfig';
+import { assembleCharacterRig, attachWeaponToSocket } from '../utils/CharacterRigAssembler';
 import type { WeaponBladeSegment, BodyCapsule } from '../combat/WeaponCollisionSystem';
 import type { PlayerSyncData } from './NetworkManager';
 import type { VFXSystem } from '../systems/VFXSystem';
@@ -91,55 +88,29 @@ export class RemotePlayerProxy {
       this.swordObject.add(this.bladeTipLocator);
     }
 
-    // 2. Load Armature via ModelLoader
-    const gltf = await ModelLoader.loadModel('player', modelId);
-    this.modelScene = gltf.scene;
+    // 2. Load & assemble Armature via CharacterRigAssembler
+    const assembled = await assembleCharacterRig({
+      entityType: 'player',
+      modelId,
+      targetHeightMeters: 1.80,
+      applyDarkFantasyFixes: false,
+    });
+    const { skinEntry, gltf } = assembled;
+    this.modelScene = assembled.modelScene;
+    this.handBone = assembled.handBone;
+    this.mixer = assembled.mixer;
 
-    const rawBox = new THREE.Box3().setFromObject(this.modelScene);
-    const rawSize = new THREE.Vector3();
-    rawBox.getSize(rawSize);
-    const scaleFactor = 1.80 / (rawSize.y || 1);
-    this.modelScene.scale.set(scaleFactor, scaleFactor, scaleFactor);
-    this.modelScene.rotation.y = Math.PI;
-
-    this.modelScene.traverse((obj) => {
-      const lower = obj.name.toLowerCase();
-      if (
-        lower.includes('icosphere') ||
-        lower.includes('cylinder') ||
-        lower.includes('hand_shape') ||
-        lower.includes('plane')
-      ) {
-        obj.visible = false;
-      }
-      if (obj instanceof THREE.Mesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-      }
+    // 3. Attach weapon to RightHand socket bone
+    attachWeaponToSocket({
+      handBone: this.handBone,
+      weapon: this.swordObject,
+      socketStorageKey: 'player',
+      defaultSocket: DEFAULT_PLAYER_WEAPON_SOCKET,
+      skinSocket: skinEntry?.weaponSocket,
+      hitboxDebugger: this.hitboxDebugger,
     });
 
-    // 3. Locate RightHand socket bone
-    this.handBone = ModelLoader.findSocketBone(this.modelScene, [
-      'mixamorig:RightHand',
-      'mixamorigRightHand',
-      'RightHand',
-      'Palm.R',
-      'PalmR',
-      'MiddleHand.R',
-    ]);
-
-    if (this.handBone && this.swordObject) {
-      const skinEntry = ModelLoader.getSkinEntry('player', modelId);
-      const socketCfg = skinEntry?.weaponSocket ?? loadSocketConfig('player', DEFAULT_PLAYER_WEAPON_SOCKET);
-      applyWeaponSocketTransform(this.swordObject, socketCfg, this.handBone);
-      this.handBone.add(this.swordObject);
-      this.hitboxDebugger.attachToBone(this.handBone);
-      this.handBone.updateMatrixWorld(true);
-      this.swordObject.updateMatrixWorld(true);
-    }
-
-    // 4. Setup Mixer
-    this.mixer = new THREE.AnimationMixer(this.modelScene);
+    // 4. Register animation clips on Mixer
     for (const clip of gltf.animations) {
       const action = this.mixer.clipAction(clip);
       this.actions.set(clip.name, action);

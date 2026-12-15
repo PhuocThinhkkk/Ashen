@@ -4,27 +4,34 @@ import {
   type DodgeDefinition,
   PLAYER_DODGE,
 } from '../combat/FrameCombat';
+import { PLAYER_CONFIG } from '../config/player/player.config';
 import { KinematicCombatController } from '../combat/KinematicCombatController';
 import { HitboxVisualDebugger } from '../combat/HitboxVisualDebugger';
 import type { CombatInputs } from '../core/types';
 import type { AudioSystem } from '../systems/AudioSystem';
 import type { VFXSystem } from '../systems/VFXSystem';
-import { ModelLoader, createGLTFLoader } from '../utils/ModelLoader';
+import { createGLTFLoader } from '../utils/ModelLoader';
 import { getAssetUrl } from '../utils/assetPath';
-import {
-  DEFAULT_PLAYER_WEAPON_SOCKET,
-  loadSocketConfig,
-  applyWeaponSocketTransform,
-} from '../combat/WeaponSocketConfig';
+import { DEFAULT_PLAYER_WEAPON_SOCKET } from '../combat/WeaponSocketConfig';
 import type { WeaponBladeSegment, BodyCapsule } from '../combat/WeaponCollisionSystem';
 import { loadHealingFlaskMesh } from './player/HealingFlask';
 import { updateSpinePitchTilt } from './player/PlayerSpineTilt';
-import { PlayerDodgeHandler } from './player/PlayerDodge';
-import { PlayerCombat } from './player/PlayerCombat';
-import { PlayerLocomotion } from './player/PlayerLocomotion';
 import { PlayerDualLayerAnimator } from './player/PlayerDualLayerAnimator';
+import { PlayerActionRunner } from './player/actions/PlayerActionRunner';
+import {
+  PlayerCombatState,
+  PlayerLifecycleState,
+  type PlayerAttackPhase,
+  type PlayerState,
+} from './player/combat/PlayerCombatState';
 import { CloakTrackController } from '../utils/CloakTrackController';
-import { applyDarkFantasyMaterialFixes, createContactShadowMesh } from '../utils/DarkEnvironment';
+import {
+  assembleCharacterRig,
+  attachWeaponToSocket,
+  ensureContactShadow,
+  resolveLeftHandSocket,
+  resolveSpineChainBones,
+} from '../utils/CharacterRigAssembler';
 import { disposeObject3D } from '../utils/dispose';
 import { clampCircleXZ, forwardFromYawXZ } from '../math/SpatialMath';
 
@@ -32,79 +39,112 @@ const _playerHitboxScratch = new THREE.Vector3();
 const _playerSegBaseScratch = new THREE.Vector3();
 const _playerSegTipScratch = new THREE.Vector3();
 const _playerFwdScratch = new THREE.Vector3();
+const _flaskWorldPosScratch = new THREE.Vector3();
+const _defaultPlayerSpawn = new THREE.Vector3(0, 0, 10);
 
-export type PlayerState = 'idle' | 'moving' | 'dodge' | 'attack' | 'stagger' | 'dead' | 'jumping';
+export type { PlayerState };
 
 export class PlayerCharacter {
   public readonly group = new THREE.Group();
   public readonly velocity = new THREE.Vector3();
-  public readonly radius = 0.55;
+  public readonly radius = PLAYER_CONFIG.stats.radius;
 
   public get position(): THREE.Vector3 {
     return this.group.position;
   }
 
-  // Stats
-  public maxHp = 100;
-  public hp = 100;
-  public maxStamina = 100;
-  public stamina = 100;
-  public staminaRegenDelay = 0;
-  public state: PlayerState = 'idle';
+  // Flat Composition Root Modules
+  public readonly combatState = new PlayerCombatState();
+  public readonly animator = new PlayerDualLayerAnimator();
+  public readonly actionRunner = new PlayerActionRunner();
+  public readonly dodgeConfig: DodgeDefinition = PLAYER_DODGE;
 
-  // Combat Frame Data
-  public currentAttack: AttackDefinition | null = null;
-  public attackTimer = 0;
-  public attackPhase: 'startup' | 'active' | 'recovery' | 'none' = 'none';
-  public comboStep = 0;
-  public comboQueued = false;
-  public hasHitCurrentSwing = false;
-  public hasSpawnedSlashArc = false;
+  // Compatibility Pass-Through Accessors for CombatState
+  public get maxHp(): number { return this.combatState.maxHp; }
+  public set maxHp(v: number) { this.combatState.maxHp = v; }
+  public get hp(): number { return this.combatState.hp; }
+  public set hp(v: number) { this.combatState.hp = v; }
+
+  public get maxStamina(): number { return this.combatState.maxStamina; }
+  public set maxStamina(v: number) { this.combatState.maxStamina = v; }
+  public get stamina(): number { return this.combatState.stamina; }
+  public set stamina(v: number) { this.combatState.stamina = v; }
+  public get staminaRegenDelay(): number { return this.combatState.staminaRegenDelay; }
+  public set staminaRegenDelay(v: number) { this.combatState.staminaRegenDelay = v; }
+
+  public get state(): PlayerState { return this.combatState.state; }
+  public set state(v: PlayerState) { this.combatState.setState(v); }
+
+  public get currentAttack(): AttackDefinition | null { return this.combatState.currentAttack; }
+  public set currentAttack(v: AttackDefinition | null) { this.combatState.currentAttack = v; }
+  public get attackTimer(): number { return this.combatState.attackTimer; }
+  public set attackTimer(v: number) { this.combatState.attackTimer = v; }
+  public get attackPhase(): PlayerAttackPhase { return this.combatState.attackPhase; }
+  public set attackPhase(v: PlayerAttackPhase) { this.combatState.setAttackPhase(v); }
+  public get comboStep(): number { return this.combatState.comboStep; }
+  public set comboStep(v: number) { this.combatState.comboStep = v; }
+  public get comboQueued(): boolean { return this.combatState.comboQueued; }
+  public set comboQueued(v: boolean) { this.combatState.comboQueued = v; }
+  public get hasHitCurrentSwing(): boolean { return this.combatState.hasHitCurrentSwing; }
+  public set hasHitCurrentSwing(v: boolean) { this.combatState.hasHitCurrentSwing = v; }
+  public get hasSpawnedSlashArc(): boolean { return this.combatState.hasSpawnedSlashArc; }
+  public set hasSpawnedSlashArc(v: boolean) { this.combatState.hasSpawnedSlashArc = v; }
+
   private isPlayerTrailActive = false;
   private readonly trailBaseScratch = new THREE.Vector3();
   private readonly trailTipScratch = new THREE.Vector3();
 
-  // Dodge Frame Data
-  public readonly dodgeConfig: DodgeDefinition = PLAYER_DODGE;
-  public dodgeTimer = 0;
-  public dodgeDirection = new THREE.Vector3();
-  public isInvulnerable = false;
-  public isIFrameVisualActive = false;
+  public get dodgeTimer(): number { return this.combatState.dodgeTimer; }
+  public set dodgeTimer(v: number) { this.combatState.dodgeTimer = v; }
+  public get dodgeDirection(): THREE.Vector3 { return this.combatState.dodgeDirection; }
+  public get isInvulnerable(): boolean { return this.combatState.isInvulnerable; }
+  public set isInvulnerable(v: boolean) { this.combatState.isInvulnerable = v; }
+  public get isIFrameVisualActive(): boolean { return this.combatState.isIFrameVisualActive; }
+  public set isIFrameVisualActive(v: boolean) { this.combatState.isIFrameVisualActive = v; }
 
-  // Stagger
-  public staggerTimer = 0;
+  public get staggerTimer(): number { return this.combatState.staggerTimer; }
+  public set staggerTimer(v: number) { this.combatState.staggerTimer = v; }
 
-  // Jump & Airborne State
-  public isGrounded = true;
-  public verticalVelocity = 0;
-  public readonly gravity = -18.0;
-  public readonly jumpImpulse = 6.8;
-  public isAirborneAttack = false;
+  public get isGrounded(): boolean { return this.combatState.isGrounded; }
+  public set isGrounded(v: boolean) { this.combatState.isGrounded = v; }
+  public get verticalVelocity(): number { return this.combatState.verticalVelocity; }
+  public set verticalVelocity(v: number) { this.combatState.verticalVelocity = v; }
+  public readonly gravity = PLAYER_CONFIG.physics.gravity;
+  public readonly jumpImpulse = PLAYER_CONFIG.physics.jumpImpulse;
+  public get isAirborneAttack(): boolean { return this.combatState.isAirborneAttack; }
+  public set isAirborneAttack(v: boolean) { this.combatState.isAirborneAttack = v; }
 
   // Target-Lock Procedural Downward Spine Tilt
   public currentTiltAngle = 0;
   private spineBones: THREE.Object3D[] = [];
 
   // Drinking While Walking State & Limited Heal Charges
-  public isDrinking = false;
-  public drinkTimer = 0;
-  public readonly drinkDuration = 1.70;
-  public hasHealedDuringDrink = false;
-  public maxHealCharges = 2;
-  public healCharges = 2;
+  public get isDrinking(): boolean { return this.combatState.isDrinking; }
+  public set isDrinking(v: boolean) { this.combatState.isDrinking = v; }
+  public get drinkTimer(): number { return this.combatState.drinkTimer; }
+  public set drinkTimer(v: number) { this.combatState.drinkTimer = v; }
+  public readonly drinkDuration = PLAYER_CONFIG.flask.drinkDuration;
+  public get hasHealedDuringDrink(): boolean { return this.combatState.hasHealedDuringDrink; }
+  public set hasHealedDuringDrink(v: boolean) { this.combatState.hasHealedDuringDrink = v; }
+  public get maxHealCharges(): number { return this.combatState.maxHealCharges; }
+  public set maxHealCharges(v: number) { this.combatState.maxHealCharges = v; }
+  public get healCharges(): number { return this.combatState.healCharges; }
+  public set healCharges(v: number) { this.combatState.healCharges = v; }
   public flaskMesh: THREE.Group | null = null;
   public leftHandBone: THREE.Object3D | null = null;
 
-  // Locomotion Inertia (180 Turn Pivot & Run-Stop Deceleration)
-  public isPivot180 = false;
-  public pivot180Timer = 0;
-  public pivotTargetYaw = 0;
-  public isRunStopping = false;
-  public runStopTimer = 0;
-  public wasSprinting = false;
-
-  // Dual-Layer Animator Delegation & Compatibility Accessors
-  public readonly animator = new PlayerDualLayerAnimator();
+  public get isPivot180(): boolean { return this.combatState.isPivot180; }
+  public set isPivot180(v: boolean) { this.combatState.isPivot180 = v; }
+  public get pivot180Timer(): number { return this.combatState.pivot180Timer; }
+  public set pivot180Timer(v: number) { this.combatState.pivot180Timer = v; }
+  public get pivotTargetYaw(): number { return this.combatState.pivotTargetYaw; }
+  public set pivotTargetYaw(v: number) { this.combatState.pivotTargetYaw = v; }
+  public get isRunStopping(): boolean { return this.combatState.isRunStopping; }
+  public set isRunStopping(v: boolean) { this.combatState.isRunStopping = v; }
+  public get runStopTimer(): number { return this.combatState.runStopTimer; }
+  public set runStopTimer(v: number) { this.combatState.runStopTimer = v; }
+  public get wasSprinting(): boolean { return this.combatState.wasSprinting; }
+  public set wasSprinting(v: boolean) { this.combatState.wasSprinting = v; }
 
   public get upperBodyAction(): THREE.AnimationAction | null {
     return this.animator.upperBodyAction;
@@ -265,67 +305,24 @@ export class PlayerCharacter {
       this.swordObject.add(this.bladeTipLocator);
     }
 
-    // 4. Load Player Model dynamically via ModelLoader / SkinRegistry
-    const skinEntry = ModelLoader.getSkinEntry('player', modelId);
-    const resolvedId = skinEntry?.id ?? modelId;
-    const gltf = await ModelLoader.loadModel('player', resolvedId);
-    this.modelScene = gltf.scene;
-
-    // Scale to exactly 1.80m height and orient standard forward (-Z)
-    const rawBox = new THREE.Box3().setFromObject(this.modelScene);
-    const rawSize = new THREE.Vector3();
-    rawBox.getSize(rawSize);
-    const scaleFactor = 1.80 / (rawSize.y || 1);
-    this.modelScene.scale.set(scaleFactor, scaleFactor, scaleFactor);
-    this.modelScene.rotation.y = Math.PI;
-    this.modelScene.updateMatrixWorld(true);
-
-    // Hide debug meshes & enable shadows
-    this.modelScene.traverse((obj) => {
-      const lower = obj.name.toLowerCase();
-      if (
-        lower.includes('icosphere') ||
-        lower.includes('cylinder') ||
-        lower.includes('hand_shape') ||
-        lower.includes('plane')
-      ) {
-        obj.visible = false;
-      }
-      if (obj instanceof THREE.Mesh) {
-        if (lower.includes('icosphere') || lower.includes('cylinder')) {
-          obj.visible = false;
-        } else {
-          obj.castShadow = true;
-          obj.receiveShadow = true;
-        }
-      }
+    // 4. Load & assemble Player Model dynamically via CharacterRigAssembler
+    const assembled = await assembleCharacterRig({
+      entityType: 'player',
+      modelId,
+      targetHeightMeters: PLAYER_CONFIG.stats.targetHeightMeters,
+      cloakController: this.cloakController,
     });
+    const { resolvedId, skinEntry, gltf } = assembled;
+    this.modelScene = assembled.modelScene;
+    this.handBone = assembled.handBone;
+    this.mixer = assembled.mixer;
 
-    applyDarkFantasyMaterialFixes(this.modelScene);
-
-    // 5. Locate PalmR / RightHand socket bone dynamically
-    this.handBone = ModelLoader.findSocketBone(this.modelScene, [
-      'mixamorig:RightHand',
-      'mixamorigRightHand',
-      'RightHand',
-      'Palm.R',
-      'PalmR',
-      'MiddleHand.R',
-    ]);
     if (!this.handBone) {
       console.warn(`[PlayerCharacter] Hand socket bone not found in model "${modelId}".`);
     }
 
     // Locate LeftHand bone for flask mesh
-    this.leftHandBone = ModelLoader.findSocketBone(this.modelScene, [
-      'mixamorig:LeftHand',
-      'mixamorigLeftHand',
-      'LeftHand',
-      'Palm.L',
-      'PalmL',
-      'hand.L',
-      'handL',
-    ]);
+    this.leftHandBone = resolveLeftHandSocket(this.modelScene);
     if (this.leftHandBone) {
       this.flaskMesh = await loadHealingFlaskMesh(
         this.loader,
@@ -337,30 +334,19 @@ export class PlayerCharacter {
     }
 
     // Locate Spine bones for procedural target-lock pitch tilt
-    this.spineBones = [
-      ModelLoader.findSocketBone(this.modelScene, ['mixamorig:Spine', 'Spine']),
-      ModelLoader.findSocketBone(this.modelScene, ['mixamorig:Spine1', 'Spine1']),
-      ModelLoader.findSocketBone(this.modelScene, ['mixamorig:Spine2', 'Spine2']),
-    ].filter((b): b is THREE.Object3D => b !== null);
+    this.spineBones = resolveSpineChainBones(this.modelScene);
 
-    // 6. Parent weapon directly to socket bone (scaled to 1.4m broadsword proportion)
-    if (this.handBone && this.swordObject) {
-      const socketCfg = skinEntry?.weaponSocket ?? loadSocketConfig('player', DEFAULT_PLAYER_WEAPON_SOCKET);
-      applyWeaponSocketTransform(this.swordObject, socketCfg, this.handBone);
-      this.handBone.add(this.swordObject);
-      this.hitboxDebugger.attachToBone(this.handBone);
-      this.handBone.updateMatrixWorld(true);
-      this.swordObject.updateMatrixWorld(true);
-    }
-
-    // 7. Setup AnimationMixer with 2-layer track splitting
-    this.mixer = new THREE.AnimationMixer(this.modelScene);
-    this.cloakController.bind(this.modelScene, {
-      colliderScale: skinEntry?.colliderScale,
-      clothOverrides: skinEntry?.clothOverrides,
+    // 5. Parent weapon directly to socket bone (scaled to 1.4m broadsword proportion)
+    attachWeaponToSocket({
+      handBone: this.handBone,
+      weapon: this.swordObject,
+      socketStorageKey: 'player',
+      defaultSocket: DEFAULT_PLAYER_WEAPON_SOCKET,
+      skinSocket: skinEntry?.weaponSocket,
+      hitboxDebugger: this.hitboxDebugger,
     });
 
-    // 8. Setup Kinematic Combat Controller & bind armature
+    // 6. Setup Kinematic Combat Controller & bind armature
     this.kinematicController = new KinematicCombatController(this.mixer);
     this.kinematicController.bindArmature(this.modelScene);
     this.updateKinematicCallbacks();
@@ -369,10 +355,12 @@ export class PlayerCharacter {
     this.animator.initAnimations(this.mixer, gltf.animations, this.kinematicController);
 
     this.group.add(this.modelScene);
-    if (!this.contactShadow) {
-      this.contactShadow = createContactShadowMesh(0.78, 0.48);
-      this.group.add(this.contactShadow);
-    }
+    this.contactShadow = ensureContactShadow(
+      this.group,
+      this.contactShadow,
+      PLAYER_CONFIG.shadow.radius,
+      PLAYER_CONFIG.shadow.opacity,
+    );
     this.currentModelId = resolvedId;
     this.isLoaded = true;
 
@@ -504,7 +492,7 @@ export class PlayerCharacter {
    * Triggers healing flask drink while grounded.
    */
   public startDrink(): void {
-    PlayerLocomotion.startDrink(this);
+    this.actionRunner.startDrink(this);
   }
 
   /**
@@ -513,26 +501,20 @@ export class PlayerCharacter {
    * interrupting before the heal naturally leaves heal charges untouched.
    */
   public interruptDrink(): void {
-    if (!this.isDrinking) return;
-    this.isDrinking = false;
-    this.hasHealedDuringDrink = false;
-    if (this.flaskMesh) {
-      this.flaskMesh.visible = false;
-    }
-    this.clearUpperBodyOverride(0.12);
+    this.actionRunner.interruptDrink(this);
   }
 
   /**
    * Restores player HP and triggers visual/audio feedback.
    */
-  public heal(amount = 40): void {
-    if (this.state === 'dead' || this.hp <= 0) return;
+  public heal(amount = PLAYER_CONFIG.flask.healAmount): void {
+    if (this.combatState.lifecycleState === PlayerLifecycleState.Dead || this.hp <= 0) return;
     this.hp = Math.min(this.maxHp, this.hp + amount);
     if (this.vfxSystem) {
       let flaskWorldPos: THREE.Vector3 | undefined;
       if (this.flaskMesh) {
         this.flaskMesh.updateMatrixWorld(true);
-        flaskWorldPos = this.flaskMesh.getWorldPosition(new THREE.Vector3());
+        flaskWorldPos = this.flaskMesh.getWorldPosition(_flaskWorldPosScratch);
       }
       this.vfxSystem.spawnEstusHeal(this.group.position, flaskWorldPos);
     }
@@ -545,14 +527,14 @@ export class PlayerCharacter {
    * Triggers a vertical jump with physics and ground detection.
    */
   public startJump(): void {
-    PlayerLocomotion.startJump(this);
+    this.actionRunner.startJump(this);
   }
 
   /**
    * Triggers an upper-body attack while airborne without interrupting lower-body jumping locomotion.
    */
   public startMidAirAttack(attack: AttackDefinition): void {
-    PlayerCombat.startMidAirAttack(this, attack);
+    this.actionRunner.startMidAirAttack(this, attack);
   }
 
   /**
@@ -562,7 +544,7 @@ export class PlayerCharacter {
    * @returns Updates spine bone local rotations and sets currentTiltAngle state.
    */
   private updateSpinePitchTilt(delta: number, lockedTargetPos: THREE.Vector3 | null): void {
-    const isAirborne = !this.isGrounded || this.group.position.y > 0.05;
+    const isAirborne = !this.isGrounded || this.group.position.y > PLAYER_CONFIG.physics.airborneThresholdY;
     this.currentTiltAngle = updateSpinePitchTilt(
       delta,
       lockedTargetPos,
@@ -598,12 +580,12 @@ export class PlayerCharacter {
     }
 
     // 2. Airborne Physics & Ground Detection
-    PlayerLocomotion.updateAirbornePhysics(this, delta, inputs);
+    this.actionRunner.updateAirbornePhysics(this, delta, inputs);
 
     // 3. Drinking While Walking Progress & Heal Timing
-    PlayerLocomotion.updateDrinkingState(this, delta);
+    this.actionRunner.updateDrinking(this, delta);
 
-    if (this.state === 'dead') {
+    if (this.combatState.lifecycleState === PlayerLifecycleState.Dead) {
       if (this.isPlayerTrailActive) {
         this.isPlayerTrailActive = false;
         this.vfxSystem?.endBladeTrail('player');
@@ -619,43 +601,30 @@ export class PlayerCharacter {
       this.staminaRegenDelay -= delta;
     } else if (
       this.stamina < this.maxStamina &&
-      this.state !== 'dodge' &&
-      this.state !== 'attack' &&
-      this.state !== 'jumping'
+      this.combatState.lifecycleState !== PlayerLifecycleState.Dodge &&
+      this.combatState.lifecycleState !== PlayerLifecycleState.Attack &&
+      this.combatState.lifecycleState !== PlayerLifecycleState.Jumping
     ) {
-      const regenRate = inputs.sprint && inputs.move.lengthSq() > 0 ? 0 : 36.0;
+      const regenRate =
+        inputs.sprint && inputs.move.lengthSq() > 0 ? 0 : PLAYER_CONFIG.stats.staminaRegenPerSec;
       this.stamina = Math.min(this.maxStamina, this.stamina + regenRate * delta);
     }
 
-    // 5. Handle Current State
-    switch (this.state) {
-      case 'dodge':
-        this.updateDodge(delta, inputs);
-        break;
-      case 'attack':
-        this.updateAttack(delta, inputs, lockedTargetPos);
-        break;
-      case 'stagger':
-        this.updateStagger(delta);
-        break;
-      case 'jumping':
-        PlayerLocomotion.updateJumping(this, delta, elapsed, inputs, cameraYaw, lockedTargetPos);
-        break;
-      case 'idle':
-      case 'moving':
-        PlayerLocomotion.updateLocomotion(this, delta, elapsed, inputs, cameraYaw, lockedTargetPos);
-        break;
-    }
+    // 5. Handle Current State via Pre-Allocated ActionRunner
+    this.actionRunner.updateState(this, delta, elapsed, inputs, cameraYaw, lockedTargetPos);
 
     // 6. Keep Inside Arena
-    clampCircleXZ(this.group.position, arenaRadius - this.radius - 0.5);
+    clampCircleXZ(
+      this.group.position,
+      arenaRadius - this.radius - PLAYER_CONFIG.stats.arenaMargin,
+    );
 
     // 7. Late-update Procedural Pitch Tilt, Cloak Hybrid Bias, World Matrix, Kinematic Hitboxes & Blade Trail
     // Executed AFTER mixer.update and movement/facing updates so world transforms match pose & position
     this.updateSpinePitchTilt(delta, lockedTargetPos);
     this.modelScene?.updateMatrixWorld(true);
     if (this.contactShadow) {
-      this.contactShadow.position.y = 0.015 - this.group.position.y;
+      this.contactShadow.position.y = PLAYER_CONFIG.shadow.baseOffsetY - this.group.position.y;
     }
     this.cloakController.apply(delta, this.group.position, this.group.rotation.y);
 
@@ -667,15 +636,21 @@ export class PlayerCharacter {
     // Dynamic bone-tracked weapon trail following the player's physical sword blade
     const trailShouldBeActive =
       !!this.kinematicController?.isTrailActive &&
-      (this.state === 'attack' || this.isAirborneAttack) &&
+      (this.combatState.lifecycleState === PlayerLifecycleState.Attack || this.isAirborneAttack) &&
       this.currentAttack !== null &&
-      this.state !== 'stagger';
+      this.combatState.lifecycleState !== PlayerLifecycleState.Stagger;
     if (trailShouldBeActive) {
       if (!this.isPlayerTrailActive) {
         this.isPlayerTrailActive = true;
         this.hasSpawnedSlashArc = true;
-        const trailColor = this.currentAttack?.isHeavy ? 0xff3b1f : 0xffe066;
-        this.vfxSystem?.beginBladeTrail('player', trailColor, this.currentAttack?.isHeavy ? 2.5 : 2.1);
+        const isHeavy = !!this.currentAttack?.isHeavy;
+        const trailColor = isHeavy
+          ? PLAYER_CONFIG.combat.heavyTrailColorHex
+          : PLAYER_CONFIG.combat.lightTrailColorHex;
+        const trailScale = isHeavy
+          ? PLAYER_CONFIG.combat.heavyTrailScale
+          : PLAYER_CONFIG.combat.lightTrailScale;
+        this.vfxSystem?.beginBladeTrail('player', trailColor, trailScale);
       }
       const seg = this.getWeaponBladeSegment(this.trailBaseScratch, this.trailTipScratch);
       this.vfxSystem?.pushBladeTrailSample('player', seg.base, seg.tip);
@@ -686,76 +661,45 @@ export class PlayerCharacter {
   }
 
   public startDodge(inputs?: CombatInputs, cameraYaw = 0, explicitDirection?: THREE.Vector3): void {
-    PlayerDodgeHandler.startDodge(this, inputs, cameraYaw, explicitDirection);
+    this.actionRunner.startDodge(this, inputs, cameraYaw, explicitDirection);
   }
 
   public setDodgeIFrameVisual(active: boolean): void {
-    if (this.isIFrameVisualActive === active) return;
-    this.isIFrameVisualActive = active;
-    PlayerDodgeHandler.setDodgeIFrameVisual(this.modelScene, active);
-  }
-
-  private updateDodge(delta: number, _inputs: CombatInputs): void {
-    PlayerDodgeHandler.updateDodge(this, delta, this.modelScene);
+    this.actionRunner.setDodgeIFrameVisual(this, active);
   }
 
   public startAttack(attack: AttackDefinition, comboStep: number): void {
-    PlayerCombat.startAttack(this, attack, comboStep);
+    this.actionRunner.startAttack(this, attack, comboStep);
   }
 
   public updateAttack(delta: number, inputs: CombatInputs, lockedTargetPos: THREE.Vector3 | null = null): void {
-    PlayerCombat.updateAttack(this, delta, inputs, lockedTargetPos);
+    this.actionRunner.updateAttack(this, delta, inputs, lockedTargetPos);
   }
 
   public takeDamage(damage: number, isHeavy: boolean): boolean {
-    return PlayerCombat.takeDamage(this, damage, isHeavy);
+    return this.actionRunner.takeDamage(this, damage, isHeavy);
   }
 
   public updateStagger(delta: number): void {
-    PlayerCombat.updateStagger(this, delta);
+    this.actionRunner.updateStagger(this, delta);
   }
 
-  public applyKnockback(dir: THREE.Vector3, speed: number, staggerDuration = 0.45): void {
-    if (this.state === 'dead' || this.isInvulnerable) return;
-    this.velocity.x = dir.x * speed;
-    this.velocity.z = dir.z * speed;
-    this.state = 'stagger';
-    this.staggerTimer = staggerDuration;
-    this.playFullBodyAction('hit', 0.05, THREE.LoopOnce, true, 1.1);
+  public applyKnockback(
+    dir: THREE.Vector3,
+    speed: number,
+    staggerDuration: number = PLAYER_CONFIG.physics.knockbackDefaultDuration,
+  ): void {
+    this.actionRunner.applyKnockback(this, dir, speed, staggerDuration);
   }
 
-  public reset(spawnPos = new THREE.Vector3(0, 0, 10)): void {
-    this.hp = this.maxHp;
-    this.stamina = this.maxStamina;
-    this.staminaRegenDelay = 0;
-    this.state = 'idle';
-    this.currentAttack = null;
-    this.attackPhase = 'none';
-    this.comboStep = 0;
-    this.comboQueued = false;
-    this.hasHitCurrentSwing = false;
-    this.hasSpawnedSlashArc = false;
-    this.isIFrameVisualActive = false;
-    if (this.isPlayerTrailActive) {
-      this.isPlayerTrailActive = false;
-      this.vfxSystem?.endBladeTrail('player');
-    }
-    this.isInvulnerable = false;
-    this.setDodgeIFrameVisual(false);
+  public reset(spawnPos = _defaultPlayerSpawn): void {
+    this.combatState.reset();
+    this.isPlayerTrailActive = false;
+    this.vfxSystem?.endBladeTrail('player');
+    this.actionRunner.dodgeAction.setIFrameVisual(this.modelScene, false);
 
-    this.isGrounded = true;
-    this.verticalVelocity = 0;
-    this.isAirborneAttack = false;
     this.currentTiltAngle = 0;
-
-    this.isDrinking = false;
-    this.drinkTimer = 0;
-    this.hasHealedDuringDrink = false;
-    this.healCharges = this.maxHealCharges;
     if (this.flaskMesh) this.flaskMesh.visible = false;
-
-    this.dodgeTimer = 0;
-    this.staggerTimer = 0;
 
     // 1. Reset kinematic controller
     this.kinematicController?.reset();

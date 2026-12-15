@@ -9,7 +9,6 @@ import { BossWeapon } from '../src/entities/boss/BossWeapon';
 import { BOSS_ATTACK_CONFIG } from '../src/config/bossAttackConfig';
 import { LOCK_ON_CAMERA_OFFSETS } from '../src/systems/SoulslikeCamera';
 import { PlayerCharacter } from '../src/entities/PlayerCharacter';
-import { PlayerCombat } from '../src/entities/player/PlayerCombat';
 import { RoarShockwaveVFX } from '../src/vfx/RoarShockwaveVFX';
 import { SfxGenerators } from '../src/audio/synth/sfxGenerators';
 import { AudioSystem } from '../src/systems/AudioSystem';
@@ -149,14 +148,14 @@ test.describe('DS3 Locomotion & Boss Phase 2 Overhaul', () => {
     const startZ = player.group.position.z;
 
     // Simulate 0.1s delta in stagger state
-    PlayerCombat.updateStagger(player, 0.1);
+    player.updateStagger(0.1);
 
     expect(player.group.position.z).toBeGreaterThan(startZ);
     expect(player.velocity.z).toBeLessThan(12.0); // Decayed
     expect(player.state).toBe('stagger');
 
     // Advance until stagger ends
-    PlayerCombat.updateStagger(player, 0.4);
+    player.updateStagger(0.4);
     expect(player.state).toBe('idle');
   });
 

@@ -47,9 +47,9 @@ Specialized domain skills, design references, and scripts are maintained in the 
 ## 3. Core Combat & Gameplay Rules
 
 1. **Healing Potion Decrement & Interruption:**
-   - `healCharges` must **only** decrement when the heal actually happens (at ~55% progress in `PlayerLocomotion.updateDrinkingState`, alongside `player.heal(40)`).
+   - `healCharges` must **only** decrement when the heal actually happens (at ~55% progress in `PlayerDrinkController.update`, alongside `ctx.heal(PLAYER_CONFIG.flask.healAmount)` — `70` HP).
    - Never decrement charges in `startDrink()`. If interrupted before 55% (via damage stagger or roll-cancel), the charge naturally remains intact without complex increment/refund logic.
-   - Dodge roll is permitted during drinking (`PlayerDodgeHandler.startDodge` triggers `player.interruptDrink()`), allowing roll-cancels.
+   - Dodge roll is permitted during drinking (`PlayerDodgeAction.start` triggers `drinkController.interrupt(ctx)`), allowing roll-cancels.
 
 2. **Boss Configuration & Modular Architecture:**
    - Combat tuning, Phase 1/2 pacing, and per-action timing/damage live in `Object.freeze()` Flyweight configs under [`src/config/boss/`](file:///c:/Users/hp/projects/app/souls-browser/src/config/boss/actions/index.ts) (`bossPacing.config.ts` and `actions/*.config.ts`), consumed by [`src/combat/FrameCombat.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/combat/FrameCombat.ts), [`src/config/bossAttackConfig.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/config/bossAttackConfig.ts), and `BOSS_CONFIG` at the top of [`src/entities/boss/BossAI.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/boss/BossAI.ts).
