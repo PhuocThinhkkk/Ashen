@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BOSS_ATTACKS, type AttackDefinition } from '../../combat/FrameCombat';
 import { BOSS_ATTACK_CONFIG } from '../../config/bossAttackConfig';
 import { BOSS_PHASE1_PACING_CONFIG } from '../../config/boss/bossPacing.config';
+import { selectCloseRangeOpener } from '../../config/boss/bossOpenerWeights.config';
 import { BOSS_REPOSITION_DODGE_CONFIG } from '../../config/boss/actions';
 import type { BossCharacter, BossDodgeDirection } from '../BossCharacter';
 import { BossArenaNavHelper, type SmartJumpDirectionResult } from './ai/BossArenaNavHelper';
@@ -184,17 +185,22 @@ export class BossAI implements BossActionHost {
     this.actionRunner.startPhase2Roar(this);
   }
 
+  private pushStrafeInspect(minDuration: number, maxDuration: number): void {
+    const clamped = Math.min(maxDuration, Math.max(minDuration, this.attackCooldown));
+    this.pushSubgoal({
+      type: 'STRAFE_INSPECT',
+      duration: clamped,
+      timer: 0,
+      strafeDir: Math.random() < 0.5 ? 1 : -1,
+    });
+  }
+
   public setPostComboCooldown(): void {
     this.attackCooldown = this.boss.isPhase2
       ? BOSS_ATTACK_CONFIG.phase2.attackCooldownMin +
         Math.random() * BOSS_ATTACK_CONFIG.phase2.attackCooldownRange
       : 1.8 + Math.random() * 1.4;
-    this.pushSubgoal({
-      type: 'STRAFE_INSPECT',
-      duration: Math.min(this.boss.isPhase2 ? 1.6 : 3.2, Math.max(0.9, this.attackCooldown)),
-      timer: 0,
-      strafeDir: Math.random() < 0.5 ? 1 : -1,
-    });
+    this.pushStrafeInspect(0.9, this.boss.isPhase2 ? 1.6 : 3.2);
   }
 
   public reset(): void {
@@ -296,7 +302,7 @@ export class BossAI implements BossActionHost {
   public canTriggerRepositionJump(): boolean {
     return (
       this.repositionCooldown <= 0 &&
-      typeof (this.boss as any).startRepositionJump === 'function'
+      typeof this.boss.startRepositionJump === 'function'
     );
   }
 
@@ -418,13 +424,7 @@ export class BossAI implements BossActionHost {
       this.attackCooldown = Math.max(0, this.attackCooldown - dt);
       if (this.goalStack.length === 0) {
         // Whenever attackCooldown > 0, push a STRAFE_INSPECT subgoal (1.5s–3.0s)
-        const strafeDuration = Math.min(3.0, Math.max(1.5, this.attackCooldown));
-        this.pushSubgoal({
-          type: 'STRAFE_INSPECT',
-          duration: strafeDuration,
-          timer: 0,
-          strafeDir: Math.random() < 0.5 ? 1 : -1,
-        });
+        this.pushStrafeInspect(1.5, 3.0);
       }
     }
   }
@@ -469,22 +469,7 @@ export class BossAI implements BossActionHost {
     if (dist <= 3.35) {
       // Close range (shorter than 1.2x blade reach so player cannot easily outspace swings):
       b.stateTimer = 0;
-      const roll = Math.random();
-      const slideCutoff = 1.0 - BOSS_ATTACK_CONFIG.phase2.comboOpenerWeight;
-      const kickCutoff = slideCutoff - BOSS_ATTACK_CONFIG.slide.closeIdleWeight;
-      const opener = b.isPhase2
-        ? roll < 0.45
-          ? BOSS_ATTACKS.light
-          : roll < kickCutoff
-            ? BOSS_ATTACKS.kick
-            : roll < slideCutoff
-              ? BOSS_ATTACKS.slide
-              : BOSS_ATTACKS.combo
-        : roll < 0.34
-          ? BOSS_ATTACKS.light
-          : roll < 0.56
-            ? BOSS_ATTACKS.kick
-            : BOSS_ATTACKS.combo;
+      const opener = selectCloseRangeOpener(b.isPhase2, 'idle');
       const followup = b.isPhase2 && Math.random() < 0.5 ? BOSS_ATTACKS.spin360 : BOSS_ATTACKS.downward;
       this.queueCombo(opener, followup);
     } else if (dist <= BOSS_ATTACK_CONFIG.jump.midRangeMaxDist) {
@@ -557,12 +542,7 @@ export class BossAI implements BossActionHost {
           this.clearGoalStack();
           b.endAttackAction?.();
           this.attackCooldown = b.isPhase2 ? 0.9 + Math.random() * 0.7 : 1.8 + Math.random() * 1.4;
-          this.pushSubgoal({
-            type: 'STRAFE_INSPECT',
-            duration: Math.min(b.isPhase2 ? 1.6 : 3.2, Math.max(0.9, this.attackCooldown)),
-            timer: 0,
-            strafeDir: Math.random() < 0.5 ? 1 : -1,
-          });
+          this.pushStrafeInspect(0.9, b.isPhase2 ? 1.6 : 3.2);
         } else {
           // Player is still in range: pop COMBO_CHECK and smoothly crossfade into followup attack
           this.goalStack.pop();
@@ -604,22 +584,7 @@ export class BossAI implements BossActionHost {
         if (dist <= 3.2 && activeSubgoal.timer >= 0.5) {
           if (this.isFacingTarget(player.position, 0.42)) {
             this.goalStack.pop();
-            const roll = Math.random();
-            const slideCutoff = 1.0 - BOSS_ATTACK_CONFIG.phase2.comboOpenerWeight;
-            const kickCutoff = slideCutoff - BOSS_ATTACK_CONFIG.slide.closeStrafeWeight;
-            const opener = b.isPhase2
-              ? roll < 0.45
-                ? BOSS_ATTACKS.light
-                : roll < kickCutoff
-                  ? BOSS_ATTACKS.kick
-                  : roll < slideCutoff
-                    ? BOSS_ATTACKS.slide
-                    : BOSS_ATTACKS.combo
-              : roll < 0.36
-                ? BOSS_ATTACKS.light
-                : roll < 0.62
-                  ? BOSS_ATTACKS.kick
-                  : BOSS_ATTACKS.combo;
+            const opener = selectCloseRangeOpener(b.isPhase2, 'strafe');
             const followup = b.isPhase2 ? BOSS_ATTACKS.spin360 : BOSS_ATTACKS.downward;
             this.queueCombo(opener, followup);
             return;
@@ -977,50 +942,15 @@ export class BossAI implements BossActionHost {
     if (b.stateTimer >= 2.2) {
       b.state = 'idle';
       b.stateTimer = 0;
-      (b as any).returnToLocomotion ? (b as any).returnToLocomotion(0.25) : b.playAction('idle', 0.25);
+      if (typeof b.returnToLocomotion === 'function') {
+        b.returnToLocomotion(0.25);
+      } else {
+        b.playAction('idle', 0.25);
+      }
     }
   }
 
   public updatePhaseTransition(dt: number, playerPos?: THREE.Vector3): void {
     this.actionRunner.updatePhase2Roar(this, dt, playerPos);
-  }
-
-  // --- Static legacy wrappers for backward compatibility ---
-  public static updateIdle(boss: BossCharacter, delta: number, playerPos: THREE.Vector3): void {
-    boss.ai.update(delta, {
-      position: playerPos,
-      velocity: new THREE.Vector3(),
-      isHealing: false,
-      isAttacking: false,
-      isStaggered: false,
-    });
-  }
-
-  public static updateApproach(boss: BossCharacter, delta: number, playerPos: THREE.Vector3): void {
-    boss.ai.update(delta, {
-      position: playerPos,
-      velocity: new THREE.Vector3(),
-      isHealing: false,
-      isAttacking: false,
-      isStaggered: false,
-    });
-  }
-
-  public static chooseAttack(boss: BossCharacter, attack: AttackDefinition): void {
-    boss.ai.clearGoalStack();
-    boss.ai.pushSubgoal({ type: 'ATTACK', attack });
-    boss.ai.startAttack(attack);
-  }
-
-  public static updateAttackFrames(boss: BossCharacter, delta: number, playerPos: THREE.Vector3): void {
-    boss.ai.updateAttackFrames(delta, playerPos);
-  }
-
-  public static updateStagger(boss: BossCharacter, delta: number): void {
-    boss.ai.updateStagger(delta);
-  }
-
-  public static updatePhaseTransition(boss: BossCharacter, delta: number, playerPos?: THREE.Vector3): void {
-    boss.ai.updatePhaseTransition(delta, playerPos);
   }
 }

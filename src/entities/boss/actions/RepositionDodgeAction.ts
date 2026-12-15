@@ -97,7 +97,9 @@ export class RepositionDodgeAction implements IBossAction {
     this.phase = BossActionPhase.Windup;
 
     const animDur =
-      (b as any).startRepositionJump?.(chosenDir, worldMoveDir, jumpDist, jumpHeight, timeScale) ?? 1.4;
+      typeof b.startRepositionJump === 'function'
+        ? b.startRepositionJump(chosenDir, worldMoveDir, jumpDist, jumpHeight, timeScale)
+        : 1.4;
     this.duration = Math.max(0.85, animDur);
 
     host.pushSubgoal({
@@ -165,8 +167,8 @@ export class RepositionDodgeAction implements IBossAction {
     clampCircleXZ(b.group.position, arenaRadius - (b.radius ?? 1.1) - 0.5);
 
     const isFinished =
-      typeof (b as any).isRepositionJumpFinished === 'function'
-        ? (b as any).isRepositionJumpFinished() || this.timer >= 3.0
+      typeof b.isRepositionJumpFinished === 'function'
+        ? b.isRepositionJumpFinished() || this.timer >= 3.0
         : this.timer >= this.duration;
 
     if (isFinished) {
@@ -194,8 +196,8 @@ export class RepositionDodgeAction implements IBossAction {
         return;
       }
 
-      if ((b as any).returnToLocomotion) {
-        (b as any).returnToLocomotion(0.18);
+      if (typeof b.returnToLocomotion === 'function') {
+        b.returnToLocomotion(0.18);
       } else {
         b.endAttackAction?.(0.18);
       }

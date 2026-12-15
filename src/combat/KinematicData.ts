@@ -37,12 +37,15 @@ export interface KinematicVFXConfig {
   }>;
 }
 
+export type RootMotionCurveKind = 'none' | 'jumpLeap' | 'slideSineOut' | 'dodgeHop';
+
 export interface KinematicAudioConfig {
   peakSwooshFrame?: number;
   peakSwooshFreq?: number;
   peakSwooshDuration?: number;
   peakImpactFrame?: number;
   peakImpactHeavy?: boolean;
+  triggersGroundSlam?: boolean;
   footstepFrames?: Array<{
     frame: number;
     bone: 'mixamorig:LeftFoot' | 'mixamorig:RightFoot';
@@ -61,6 +64,7 @@ export interface KinematicActionConfig {
     type: 'In-Place' | 'Root Motion';
     deltaY: number;
     deltaX: number;
+    curve?: RootMotionCurveKind;
   };
   phases: KinematicPhase[];
   hitbox?: KinematicHitboxConfig;
@@ -263,7 +267,7 @@ export const KINEMATIC_ACTIONS: Record<string, KinematicActionConfig> = {
     totalFrames: 221,
     fps: 60,
     duration: 221 / 60,
-    rootMotion: { type: 'Root Motion', deltaY: -5.9, deltaX: 0 },
+    rootMotion: { type: 'Root Motion', deltaY: -5.9, deltaX: 0, curve: 'jumpLeap' },
     phases: [
       { type: 'Windup', startFrame: 1, endFrame: 55 },
       { type: 'Airborne', startFrame: 56, endFrame: 98 },
@@ -293,6 +297,7 @@ export const KINEMATIC_ACTIONS: Record<string, KinematicActionConfig> = {
       peakSwooshDuration: 0.32,
       peakImpactFrame: 108,
       peakImpactHeavy: true,
+      triggersGroundSlam: true,
       footstepFrames: [{ frame: 99, bone: 'mixamorig:LeftFoot', heavy: true }],
     },
   },
@@ -567,7 +572,7 @@ export const KINEMATIC_ACTIONS: Record<string, KinematicActionConfig> = {
     totalFrames: 31,
     fps: 60,
     duration: 31 / 60,
-    rootMotion: { type: 'Root Motion', deltaY: 2.16, deltaX: 0 },
+    rootMotion: { type: 'Root Motion', deltaY: 2.16, deltaX: 0, curve: 'dodgeHop' },
     phases: [
       { type: 'Windup', startFrame: 1, endFrame: 8 },
       { type: 'Airborne', startFrame: 9, endFrame: 22 },
@@ -592,7 +597,7 @@ export const KINEMATIC_ACTIONS: Record<string, KinematicActionConfig> = {
     totalFrames: 50,
     fps: 60,
     duration: 50 / 60,
-    rootMotion: { type: 'Root Motion', deltaY: -2.19, deltaX: 0 },
+    rootMotion: { type: 'Root Motion', deltaY: -2.19, deltaX: 0, curve: 'dodgeHop' },
     phases: [
       { type: 'Windup', startFrame: 1, endFrame: 9 },
       { type: 'Airborne', startFrame: 10, endFrame: 28 },
@@ -617,7 +622,7 @@ export const KINEMATIC_ACTIONS: Record<string, KinematicActionConfig> = {
     totalFrames: 30,
     fps: 60,
     duration: 30 / 60,
-    rootMotion: { type: 'Root Motion', deltaY: 0, deltaX: 1.87 },
+    rootMotion: { type: 'Root Motion', deltaY: 0, deltaX: 1.87, curve: 'dodgeHop' },
     phases: [
       { type: 'Windup', startFrame: 1, endFrame: 8 },
       { type: 'Airborne', startFrame: 9, endFrame: 22 },
@@ -642,7 +647,7 @@ export const KINEMATIC_ACTIONS: Record<string, KinematicActionConfig> = {
     totalFrames: 30,
     fps: 60,
     duration: 30 / 60,
-    rootMotion: { type: 'Root Motion', deltaY: 0, deltaX: -1.92 },
+    rootMotion: { type: 'Root Motion', deltaY: 0, deltaX: -1.92, curve: 'dodgeHop' },
     phases: [
       { type: 'Windup', startFrame: 1, endFrame: 7 },
       { type: 'Airborne', startFrame: 8, endFrame: 21 },
@@ -667,7 +672,7 @@ export const KINEMATIC_ACTIONS: Record<string, KinematicActionConfig> = {
     totalFrames: 65,
     fps: 60,
     duration: 65 / 60,
-    rootMotion: { type: 'Root Motion', deltaY: 4.8, deltaX: 0 },
+    rootMotion: { type: 'Root Motion', deltaY: 4.8, deltaX: 0, curve: 'slideSineOut' },
     phases: [
       { type: 'Windup', startFrame: 1, endFrame: 24 },
       { type: 'Impact', startFrame: 25, endFrame: 40 },

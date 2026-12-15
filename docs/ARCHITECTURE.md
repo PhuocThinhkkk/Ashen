@@ -3,10 +3,10 @@
 ## 1. Engine & Simulation Loop
 
 - **Fixed Timestep Loop ([`src/core/Loop.ts`](src/core/Loop.ts)):** Decouples 60Hz fixed simulation (`fixedDt = 1/60`) from display refresh rates. `onFrameStart` invokes `PerformanceProfiler.beginFrame()` at the true start of each frame so `wallFps` and `cpuTimeMs` match actual browser frame intervals.
-- **Zero-Allocation Spatial Math ([`src/math/SpatialMath.ts`](src/math/SpatialMath.ts)):** Centralizes shortest-arc yaw wrapping (`wrapAngleRad`), XZ target yaw (`yawToTargetXZ`, `yawFromDirectionXZ`), yaw stepping/lerping (`rotateYawTowards`, `lerpYawTowards`), XZ forward/right basis vectors, camera-relative movement projection (`cameraMoveXZ`), circular arena clamping (`clampCircleXZ`), and frame-rate-independent damping (`expAlpha`) across Player, Boss, Camera (`SoulslikeCamera`), Arena, Collision, VFX, and `RemotePlayerProxy`.
+- **Zero-Allocation Spatial Math ([`src/math/SpatialMath.ts`](src/math/SpatialMath.ts)):** Centralizes shortest-arc yaw wrapping (`wrapAngleRad`), XZ target yaw (`yawToTargetXZ`, `yawFromDirectionXZ`), yaw stepping/lerping (`rotateYawTowards`, `lerpYawTowards`), XZ forward/right basis vectors, camera-relative movement projection (`cameraMoveXZ`), circular arena clamping (`clampCircleXZ`), soft capsule separation (`separateEntitiesXZ`), and frame-rate-independent damping (`expAlpha`) across Player, Boss, Camera (`SoulslikeCamera`), Arena, Collision, VFX, and `RemotePlayerProxy`.
 - **Shared Rig Assembler ([`src/utils/CharacterRigAssembler.ts`](src/utils/CharacterRigAssembler.ts)):** Centralizes GLTF character loading, target-height scaling, `-Z` forward alignment, debug helper mesh hiding, dark-fantasy PBR fixes, cloak controller binding, right/left-hand & spine bone socket resolution, weapon socket attachment, and contact shadow creation across `PlayerCharacter`, `BossCharacter`, and `RemotePlayerProxy`.
-- **Root-Motion Kinematics ([`src/combat/KinematicCombatController.ts`](src/combat/KinematicCombatController.ts)):** Drives ground lunge displacements, slide curves, jump arcs, hitboxes, and trail windows deterministically from animation clip time without allocating per-frame math objects.
-- **Game Orchestrator ([`src/game/Game.ts`](src/game/Game.ts)):** Wires Three.js scene, renderer, pre-warmed VFX/audio pools, pre-allocated `collisionContext`, and `BossCombatSignalBus` callbacks.
+- **Data-Driven Root-Motion Kinematics & Swept Collision ([`src/combat/KinematicCombatController.ts`](src/combat/KinematicCombatController.ts), [`src/combat/WeaponCollisionSystem.ts`](src/combat/WeaponCollisionSystem.ts)):** Drives ground slides (`slideSineOut`), leap arcs (`jumpLeap`), and dodge hops (`dodgeHop`) via `rootMotion.curve` descriptors and numeric bitmask event tracking (`vfxFiredMask` / `audioFiredMask`) with zero per-frame allocations; `SweptBladeTracker` and `GameCollisionResolver.applyBossHitToPlayerFeedback` unify zero-alloc swept blade tests and hit feedback across the main game and Window 2 (`DuelCombatResolver.ts`).
+- **Game Orchestrator ([`src/game/Game.ts`](src/game/Game.ts)):** Delegates dark-fantasy scene/shadow setup (`SceneEnvironmentBuilder.ts`), edge-triggered audio/profiler cues (`CombatAudioTriggerMonitor.ts`), pre-warmed VFX/audio pools, pre-allocated `collisionContext`, and `BossCombatSignalBus` callbacks.
 
 ---
 
@@ -18,6 +18,7 @@
 src/
 ├── config/boss/
 │   ├── bossPacing.config.ts               # Frozen Phase 1/2 speeds, sword aura & blade trail configs
+│   ├── bossOpenerWeights.config.ts        # Frozen close-range combo opener probability tables
 │   └── actions/                           # Flyweight Object.freeze() per-action configs
 │       ├── types.ts                       # BossActionId, BossMeleeActionConfig, BossDodgeDirection
 │       ├── lightSlash.config.ts           # Swift Greatsword Slash (attack_light)
@@ -37,7 +38,9 @@ src/
     ├── BossTwoHandIK.ts                   # Analytical left-arm 2H grip IK
     ├── animation/
     │   ├── BossLocomotionAnimator.ts      # 6-clip locomotion blend, stride phase, zero-weight culling
-    │   └── BossUpperLowerBodyController.ts# Upper/lower split clips, turns, dodge layers, T-pose guard
+    │   ├── BossTurnLayerController.ts     # Split upper/lower turn footwork + hysteresis yaw stepping
+    │   ├── BossRepositionLayerController.ts # Directional dodge lower clips + baked upper guard overlay
+    │   └── BossUpperLowerBodyController.ts# Facade coordinating full-body fades, turns, dodges & T-pose guard
     ├── combat/
     │   ├── BossCombatState.ts             # HP, poise, isPhase2, BossLifecycleState const enum, telegraphGlow
     │   ├── BossCombatResolver.ts          # Pure weapon/capsule collision resolution helpers

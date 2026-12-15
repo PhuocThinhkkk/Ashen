@@ -11,7 +11,10 @@ import { Hud } from '../systems/Hud';
 import { SoulslikeCamera } from '../systems/SoulslikeCamera';
 import { VFXSystem } from '../systems/VFXSystem';
 import { Arena } from '../world/Arena';
-import { SettingsManager, type ShadowQuality } from '../systems/SettingsManager';
+import { SettingsManager } from '../systems/SettingsManager';
+import { applyShadowQuality, buildDarkFantasySceneEnvironment } from './SceneEnvironmentBuilder';
+import { CombatAudioTriggerMonitor } from './CombatAudioTriggerMonitor';
+import { separateEntitiesXZ } from '../math/SpatialMath';
 import { PerformanceProfiler } from '../systems/PerformanceProfiler';
 import { UnifiedSettingsModal } from '../ui/UnifiedSettingsModal';
 import { CharacterSelectionModal } from '../ui/CharacterSelectionModal';
@@ -29,7 +32,7 @@ import { GameDiagnostics } from './lifecycle/GameDiagnostics';
 import { LockOnSystem } from './systems/LockOnSystem';
 import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
 import { SkinRegistry } from '../config/skins/SkinRegistry';
-import { createDarkFantasyEnvMap, createMoonBackdrop, createNightSkyDome } from '../utils/DarkEnvironment';
+import { createDarkFantasyEnvMap } from '../utils/DarkEnvironment';
 
 export const AVAILABLE_PLAYER_MODELS = SkinRegistry.getPlayerSkins().map((s) => ({
   id: s.id,
@@ -122,10 +125,8 @@ export class Game {
   private pendingResize = true;
   public isReady = false;
 
-  // Previous states for audio & profiler triggers
-  private prevPlayerState = 'idle';
-  private prevBossState = 'idle';
-  private prevBossIsPhase2 = false;
+  // Audio/profiler edge monitor & collision context
+  private readonly audioMonitor = new CombatAudioTriggerMonitor();
   private currentMusicTrackId = '';
   private readonly collisionContext: CollisionResolverContext;
   private cachedDarkEnvMap: THREE.Texture | null = null;
@@ -383,7 +384,7 @@ export class Game {
 
     // Graphics
     this.renderer.toneMappingExposure = s.graphics.exposure;
-    this.applyShadowQuality(s.graphics.shadowQuality);
+    applyShadowQuality(this.renderer, this.moonLight, s.graphics.shadowQuality);
     resizeRenderer(this.renderer, this.camera, s.graphics.maxDpr);
     this.bloomEnabled = s.graphics.bloom;
     if (this.bloomEnabled && !this.bloomPipeline) {
@@ -423,24 +424,6 @@ export class Game {
     if (this.currentMusicTrackId !== s.audio.selectedTrackId) {
       this.currentMusicTrackId = s.audio.selectedTrackId;
       void this.audio.setBossMusicTrack(s.audio.selectedTrackId);
-    }
-  }
-
-  private applyShadowQuality(quality: ShadowQuality): void {
-    if (quality === 'off') {
-      this.renderer.shadowMap.enabled = false;
-      if (this.moonLight) this.moonLight.castShadow = false;
-    } else {
-      this.renderer.shadowMap.enabled = true;
-      if (this.moonLight) {
-        this.moonLight.castShadow = true;
-        const size = quality === 'low' ? 512 : quality === 'medium' ? 1024 : 2048;
-        this.moonLight.shadow.mapSize.set(size, size);
-        if (this.moonLight.shadow.map) {
-          this.moonLight.shadow.map.dispose();
-          (this.moonLight.shadow as unknown as { map: THREE.WebGLRenderTarget | null }).map = null;
-        }
-      }
     }
   }
 
@@ -574,41 +557,28 @@ export class Game {
   }
 
   private buildScene(): void {
-    // 1. Atmosphere & Fog (Dark Gothic Night — horizon matched to NightSkyDome & MoonLightAnchor)
-    const moonDirPos = new THREE.Vector3(-16, 134, -380);
-    this.scene.background = new THREE.Color(0x0b101b);
-    this.scene.fog = new THREE.FogExp2(0x0b101b, 0.0022);
-    this.scene.add(createNightSkyDome(moonDirPos));
+    const { moonLight, moonBackdrop } = buildDarkFantasySceneEnvironment(
+      this.scene,
+      this.settingsManager.data.graphics.moonSky,
+    );
+    this.moonLight = moonLight;
+    this.moonBackdrop = moonBackdrop;
 
-    // 2. Three-Point Dark-Fantasy Lighting (Moon-aligned Key + Horizontal Ember Rim + Deep Shadows)
-    const hemiLight = new THREE.HemisphereLight(0x4a6288, 0x100d0b, 0.22);
-    this.scene.add(hemiLight);
-
-    this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.55);
-    this.moonLight.position.set(-16, 86, -215);
-    this.moonLight.castShadow = true;
-    this.moonLight.shadow.mapSize.set(2048, 2048);
-    this.moonLight.shadow.bias = -0.0002;
-    this.moonLight.shadow.normalBias = 0.024;
-    this.moonLight.shadow.radius = 1.2;
-    this.moonLight.shadow.camera.near = 10;
-    this.moonLight.shadow.camera.far = 265;
-    this.moonLight.shadow.camera.left = -28;
-    this.moonLight.shadow.camera.right = 28;
-    this.moonLight.shadow.camera.top = 28;
-    this.moonLight.shadow.camera.bottom = -28;
-    this.scene.add(this.moonLight);
-
-    // Distant Moon disc + atmospheric halo positioned in upper sky behind Malakhor
-    this.moonBackdrop = createMoonBackdrop(moonDirPos);
-    this.moonBackdrop.visible = this.settingsManager.data.graphics.moonSky;
-    this.scene.add(this.moonBackdrop);
-
-    // 3. Add Sanctuary Arena, Player & Boss
+    // Add Sanctuary Arena, Player & Boss
     this.scene.add(this.arena.group);
     this.scene.add(this.player.group);
     this.scene.add(this.boss.group);
     this.scene.add(this.hitboxDebugOverlay.group);
+  }
+
+  private handlePendingResize(): void {
+    if (!this.pendingResize) return;
+    this.pendingResize = false;
+    if (resizeRenderer(this.renderer, this.camera, this.settingsManager.data.graphics.maxDpr)) {
+      this.cachedHalfWidth = Math.max(1, (this.canvas.clientWidth || 1280) / 2);
+      this.cachedHalfHeight = Math.max(1, (this.canvas.clientHeight || 720) / 2);
+      if (this.bloomPipeline) resizeBloomPipeline(this.bloomPipeline, this.renderer);
+    }
   }
 
   /**
@@ -621,28 +591,14 @@ export class Game {
     this.frame += 1;
 
     if (this.pausedForScreenshot || this.characterSelectionModal.isModalOpen()) {
-      if (this.pendingResize) {
-        this.pendingResize = false;
-        if (resizeRenderer(this.renderer, this.camera, this.settingsManager.data.graphics.maxDpr)) {
-          this.cachedHalfWidth = Math.max(1, (this.canvas.clientWidth || 1280) / 2);
-          this.cachedHalfHeight = Math.max(1, (this.canvas.clientHeight || 720) / 2);
-          if (this.bloomPipeline) resizeBloomPipeline(this.bloomPipeline, this.renderer);
-        }
-      }
+      this.handlePendingResize();
       this.profiler.markUpdateEnd();
       this.publishDiagnostics();
       return;
     }
 
     this.elapsed += delta;
-    if (this.pendingResize) {
-      this.pendingResize = false;
-      if (resizeRenderer(this.renderer, this.camera, this.settingsManager.data.graphics.maxDpr)) {
-        this.cachedHalfWidth = Math.max(1, (this.canvas.clientWidth || 1280) / 2);
-        this.cachedHalfHeight = Math.max(1, (this.canvas.clientHeight || 720) / 2);
-        if (this.bloomPipeline) resizeBloomPipeline(this.bloomPipeline, this.renderer);
-      }
-    }
+    this.handlePendingResize();
 
     // Hitstop time dilation on impacts (visceral weight without halting browser rendering or dropping frames)
     let simDelta = delta;
@@ -701,18 +657,12 @@ export class Game {
 
     if (this.isMultiplayerDuel && this.remotePlayer) {
       this.remotePlayer.update(simDelta);
-
-      // Entity collision separation (player vs remote player)
-      const sepX = this.player.group.position.x - this.remotePlayer.group.position.x;
-      const sepZ = this.player.group.position.z - this.remotePlayer.group.position.z;
-      const sepDistSq = sepX * sepX + sepZ * sepZ;
-      const minDist = this.player.radius + this.remotePlayer.radius;
-      if (sepDistSq < minDist * minDist && sepDistSq > 0.0001) {
-        const sepDist = Math.sqrt(sepDistSq);
-        const push = minDist - sepDist;
-        this.player.group.position.x += (sepX / sepDist) * push;
-        this.player.group.position.z += (sepZ / sepDist) * push;
-      }
+      separateEntitiesXZ(
+        this.player.group.position,
+        this.player.radius,
+        this.remotePlayer.group.position,
+        this.remotePlayer.radius,
+      );
 
       // 30Hz Network State Relay
       this.networkSendTimer += delta;
@@ -742,18 +692,12 @@ export class Game {
       this.playerSnapshot.isAttacking = this.player.state === 'attack' || this.player.attackPhase !== 'none';
       this.playerSnapshot.isStaggered = this.player.state === 'stagger';
       this.boss.update(simDelta, elapsed, this.playerSnapshot, this.arena.radius, this.arena);
-
-      // Entity collision separation (player vs boss)
-      const sepX = this.player.group.position.x - this.boss.group.position.x;
-      const sepZ = this.player.group.position.z - this.boss.group.position.z;
-      const sepDistSq = sepX * sepX + sepZ * sepZ;
-      const minDist = this.player.radius + this.boss.radius;
-      if (sepDistSq < minDist * minDist && sepDistSq > 0.0001) {
-        const sepDist = Math.sqrt(sepDistSq);
-        const push = minDist - sepDist;
-        this.player.group.position.x += (sepX / sepDist) * push;
-        this.player.group.position.z += (sepZ / sepDist) * push;
-      }
+      separateEntitiesXZ(
+        this.player.group.position,
+        this.player.radius,
+        this.boss.group.position,
+        this.boss.radius,
+      );
     }
 
     this.arena.update(simDelta, elapsed);
@@ -766,7 +710,7 @@ export class Game {
     this.vfx.update(delta);
 
     // 6. Audio State Transition Triggers
-    this.updateAudioTriggers();
+    this.audioMonitor.update(this.player, this.boss, this.audio, this.profiler);
 
     // 7. Update Camera
     this.cameraRig.update(delta, this.player.group.position, this.arena.radius);
@@ -798,45 +742,13 @@ export class Game {
     );
 
     this.profiler.markUpdateEnd();
-    if (this.frame % 4 === 0 || this.frame <= 2 || this.boss.state !== this.prevBossState) {
+    if (this.frame % 4 === 0 || this.frame <= 2 || this.audioMonitor.bossStateChangedThisTick) {
       this.publishDiagnostics();
     }
   }
 
   private resolveCombatCollisions(): void {
     resolveCombatCollisions(this.syncCollisionContext());
-  }
-
-  private updateAudioTriggers(): void {
-    if (this.player.state === 'dodge' && this.prevPlayerState !== 'dodge') {
-      this.audio.dodgeWhoosh();
-      this.profiler.markCombatEvent('PLAYER_DODGE');
-    } else if (this.player.state === 'attack' && this.prevPlayerState !== 'attack') {
-      this.audio.attackSwing(this.player.currentAttack?.isHeavy);
-      this.profiler.markCombatEvent('PLAYER_ATTACK', { attack: this.player.currentAttack?.name });
-    }
-    this.prevPlayerState = this.player.state;
-
-    if (this.boss.state === 'windup' && this.prevBossState !== 'windup') {
-      this.audio.bossTelegraph();
-      this.profiler.markCombatEvent('BOSS_WINDUP', { attack: this.boss.currentAttack?.name });
-    } else if (this.boss.state === 'active' && this.prevBossState !== 'active') {
-      this.audio.attackSwing(true);
-      this.profiler.markCombatEvent('BOSS_ATTACK', { attack: this.boss.currentAttack?.name });
-    }
-    this.prevBossState = this.boss.state;
-
-    // Boss Phase 2 Preload
-    if (this.boss.hp <= this.boss.maxHp * BOSS_ATTACK_CONFIG.phase2.audioPreloadRatio && !this.boss.isPhase2) {
-      this.audio.preloadBossPhase2();
-    }
-
-    // Boss Phase 2 Transition
-    if (this.boss.isPhase2 && !this.prevBossIsPhase2) {
-      this.audio.transitionToBossPhase2();
-      this.profiler.markCombatEvent('BOSS_PHASE2_TRANSITION');
-    }
-    this.prevBossIsPhase2 = this.boss.isPhase2;
   }
 
   /**
@@ -880,9 +792,7 @@ export class Game {
     this.cameraRig.reset();
     this.cameraRig.snapTo(this.player.group.position, this.arena.radius);
     this.hud.reset();
-    this.prevPlayerState = 'idle';
-    this.prevBossState = 'idle';
-    this.prevBossIsPhase2 = false;
+    this.audioMonitor.reset();
     this.audio.stopBossMusic(0.2);
     this.audio.startBossMusic();
     this.pausedForScreenshot = false;

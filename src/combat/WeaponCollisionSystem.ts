@@ -263,3 +263,35 @@ export class WeaponCollisionSystem {
     return _sphereResult;
   }
 }
+
+/**
+ * [Purpose]: Pre-allocated per-weapon swept-blade state tracker eliminating per-frame segment clones.
+ */
+export class SweptBladeTracker {
+  private readonly prevSegment: WeaponBladeSegment = {
+    base: new THREE.Vector3(),
+    tip: new THREE.Vector3(),
+    radius: 0.36,
+  };
+  private hasPrev = false;
+
+  public reset(): void {
+    this.hasPrev = false;
+  }
+
+  public testAgainstCapsule(
+    currBlade: WeaponBladeSegment,
+    target: BodyCapsule,
+  ): WeaponCollisionResult {
+    const result = WeaponCollisionSystem.testSweptBladeToBody(
+      currBlade,
+      this.hasPrev ? this.prevSegment : null,
+      target,
+    );
+    this.prevSegment.base.copy(currBlade.base);
+    this.prevSegment.tip.copy(currBlade.tip);
+    this.prevSegment.radius = currBlade.radius;
+    this.hasPrev = true;
+    return result;
+  }
+}

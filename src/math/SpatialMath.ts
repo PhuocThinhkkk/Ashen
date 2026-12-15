@@ -98,3 +98,24 @@ export function clampCircleXZ(pos: THREE.Vector3, maxRadius: number): boolean {
 export function expAlpha(rate: number, dt: number): number {
   return 1 - Math.exp(-rate * dt);
 }
+
+/**
+ * Resolves soft XZ capsule overlap by pushing `moverPos` outward from `anchorPos`.
+ */
+export function separateEntitiesXZ(
+  moverPos: THREE.Vector3,
+  moverRadius: number,
+  anchorPos: THREE.Vector3,
+  anchorRadius: number,
+): void {
+  const sepX = moverPos.x - anchorPos.x;
+  const sepZ = moverPos.z - anchorPos.z;
+  const sepDistSq = sepX * sepX + sepZ * sepZ;
+  const minDist = moverRadius + anchorRadius;
+  if (sepDistSq < minDist * minDist && sepDistSq > 0.0001) {
+    const sepDist = Math.sqrt(sepDistSq);
+    const push = minDist - sepDist;
+    moverPos.x += (sepX / sepDist) * push;
+    moverPos.z += (sepZ / sepDist) * push;
+  }
+}

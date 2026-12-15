@@ -5,47 +5,113 @@ import { splitClipByBodyPart } from '../../../utils/AnimationSplitter';
 import { ModelLoader } from '../../../utils/ModelLoader';
 import { BossLifecycleState, type BossCombatState } from '../combat/BossCombatState';
 import type { BossLocomotionAnimator } from './BossLocomotionAnimator';
-import { wrapAngleRad, yawToTargetXZ } from '../../../math/SpatialMath';
+import { BossTurnLayerController } from './BossTurnLayerController';
+import { BossRepositionLayerController } from './BossRepositionLayerController';
 
 /**
- * Owns split upper/lower body animation layers, turn-in-place layers,
- * directional reposition dodge layers, full-body action crossfades, and
- * the T-pose zero-weight fail-safe guard.
+ * Facade coordinating Malakhor's full-body action crossfades, locomotion blend tree,
+ * turn-in-place footwork layer, directional reposition dodge layer, and T-pose fail-safe guard.
  */
 export class BossUpperLowerBodyController {
   public readonly locomotion: BossLocomotionAnimator;
+  public readonly turnLayer = new BossTurnLayerController();
+  public readonly repositionLayer = new BossRepositionLayerController();
   public readonly actions = new Map<string, THREE.AnimationAction>();
   public readonly splitClips = new Map<string, { upper: THREE.AnimationClip; lower: THREE.AnimationClip }>();
-  public readonly dodgeLowerActions = new Map<BossDodgeDirection, THREE.AnimationAction>();
 
-  public activeDodgeLowerAction: THREE.AnimationAction | null = null;
-  public activeDodgeDirection: BossDodgeDirection | null = null;
-  public repositionUpperGuardAction: THREE.AnimationAction | null = null;
-  public repositionBaseTimeScale = 0.72;
   public isFullBodyExemptAttack = false;
-
   public currentAction: THREE.AnimationAction | null = null;
   public currentAttackAction: THREE.AnimationAction | null = null;
   public currentActionName = '';
   public currentUpperActionName = 'idle';
   public currentLowerActionName = 'idle';
 
-  public turnLeftAction: THREE.AnimationAction | null = null;
-  public turnRightAction: THREE.AnimationAction | null = null;
-  public turnUpperIdleAction: THREE.AnimationAction | null = null;
-  public turnDirection: 'left' | 'right' | null = null;
-  public currentTurnLeftWeight = 0;
-  public currentTurnRightWeight = 0;
-  public targetTurnLeftWeight = 0;
-  public targetTurnRightWeight = 0;
-
   private mixer: THREE.AnimationMixer | null = null;
-  private modelScene: THREE.Group | null = null;
   private rawClips: THREE.AnimationClip[] = [];
   private kinematicController: KinematicCombatController | null = null;
+  private readonly onTurnDirChanged = (dir: 'left' | 'right' | null, hasAttack: boolean) => {
+    this.setTurnDirection(dir, hasAttack);
+  };
 
   constructor(locomotion: BossLocomotionAnimator) {
     this.locomotion = locomotion;
+  }
+
+  // --- Pass-through facade accessors preserving BossCharacter & GameTestHooks contracts ---
+  public get dodgeLowerActions(): Map<BossDodgeDirection, THREE.AnimationAction> {
+    return this.repositionLayer.dodgeLowerActions;
+  }
+  public get activeDodgeLowerAction(): THREE.AnimationAction | null {
+    return this.repositionLayer.activeDodgeLowerAction;
+  }
+  public set activeDodgeLowerAction(v: THREE.AnimationAction | null) {
+    this.repositionLayer.activeDodgeLowerAction = v;
+  }
+  public get activeDodgeDirection(): BossDodgeDirection | null {
+    return this.repositionLayer.activeDodgeDirection;
+  }
+  public set activeDodgeDirection(v: BossDodgeDirection | null) {
+    this.repositionLayer.activeDodgeDirection = v;
+  }
+  public get repositionUpperGuardAction(): THREE.AnimationAction | null {
+    return this.repositionLayer.repositionUpperGuardAction;
+  }
+  public set repositionUpperGuardAction(v: THREE.AnimationAction | null) {
+    this.repositionLayer.repositionUpperGuardAction = v;
+  }
+  public get repositionBaseTimeScale(): number {
+    return this.repositionLayer.repositionBaseTimeScale;
+  }
+  public set repositionBaseTimeScale(v: number) {
+    this.repositionLayer.repositionBaseTimeScale = v;
+  }
+  public get turnLeftAction(): THREE.AnimationAction | null {
+    return this.turnLayer.turnLeftAction;
+  }
+  public set turnLeftAction(v: THREE.AnimationAction | null) {
+    this.turnLayer.turnLeftAction = v;
+  }
+  public get turnRightAction(): THREE.AnimationAction | null {
+    return this.turnLayer.turnRightAction;
+  }
+  public set turnRightAction(v: THREE.AnimationAction | null) {
+    this.turnLayer.turnRightAction = v;
+  }
+  public get turnUpperIdleAction(): THREE.AnimationAction | null {
+    return this.turnLayer.turnUpperIdleAction;
+  }
+  public set turnUpperIdleAction(v: THREE.AnimationAction | null) {
+    this.turnLayer.turnUpperIdleAction = v;
+  }
+  public get turnDirection(): 'left' | 'right' | null {
+    return this.turnLayer.turnDirection;
+  }
+  public set turnDirection(v: 'left' | 'right' | null) {
+    this.turnLayer.turnDirection = v;
+  }
+  public get currentTurnLeftWeight(): number {
+    return this.turnLayer.currentTurnLeftWeight;
+  }
+  public set currentTurnLeftWeight(v: number) {
+    this.turnLayer.currentTurnLeftWeight = v;
+  }
+  public get currentTurnRightWeight(): number {
+    return this.turnLayer.currentTurnRightWeight;
+  }
+  public set currentTurnRightWeight(v: number) {
+    this.turnLayer.currentTurnRightWeight = v;
+  }
+  public get targetTurnLeftWeight(): number {
+    return this.turnLayer.targetTurnLeftWeight;
+  }
+  public set targetTurnLeftWeight(v: number) {
+    this.turnLayer.targetTurnLeftWeight = v;
+  }
+  public get targetTurnRightWeight(): number {
+    return this.turnLayer.targetTurnRightWeight;
+  }
+  public set targetTurnRightWeight(v: number) {
+    this.turnLayer.targetTurnRightWeight = v;
   }
 
   public bindModel(
@@ -56,7 +122,6 @@ export class BossUpperLowerBodyController {
     animations: THREE.AnimationClip[],
   ): void {
     this.mixer = mixer;
-    this.modelScene = modelScene;
     this.rawClips = rawClips;
     this.kinematicController = kinematicController;
 
@@ -64,10 +129,6 @@ export class BossUpperLowerBodyController {
     this.currentAction = null;
     this.currentAttackAction = null;
     this.splitClips.clear();
-    this.dodgeLowerActions.clear();
-    this.activeDodgeLowerAction = null;
-    this.activeDodgeDirection = null;
-    this.repositionUpperGuardAction = null;
 
     for (const clip of animations) {
       kinematicController.stripRootMotion(clip);
@@ -76,143 +137,28 @@ export class BossUpperLowerBodyController {
     }
 
     const idleClip = ModelLoader.findClip(rawClips, 'idle');
-    const sampleDodgeClip =
-      ModelLoader.findClip(rawClips, 'dodge_back') || ModelLoader.findClip(rawClips, 'dodge_front');
+    let idleSplitUpper: THREE.AnimationClip | undefined;
     if (idleClip) {
       const idleSplit = splitClipByBodyPart(idleClip);
       this.splitClips.set(idleClip.name, idleSplit);
-      this.turnUpperIdleAction = mixer.clipAction(idleSplit.upper);
-      this.turnUpperIdleAction.enabled = true;
-      this.turnUpperIdleAction.setLoop(THREE.LoopRepeat, Infinity);
-      this.turnUpperIdleAction.clampWhenFinished = false;
-      this.turnUpperIdleAction.setEffectiveWeight(0.0);
-      this.turnUpperIdleAction.play();
-
-      const repoUpperClip = idleSplit.upper.clone();
-      repoUpperClip.name = `${idleClip.name}__reposition_upper`;
-      const findQuatTrack = (clip: THREE.AnimationClip, boneSuffix: string) =>
-        clip.tracks.find(
-          (t): t is THREE.QuaternionKeyframeTrack =>
-            t instanceof THREE.QuaternionKeyframeTrack && t.name.toLowerCase().endsWith(boneSuffix),
-        );
-      const idleHipsTrack = findQuatTrack(idleClip, 'hips.quaternion');
-      const dodgeHipsTrack = sampleDodgeClip ? findQuatTrack(sampleDodgeClip, 'hips.quaternion') : undefined;
-      const spineTrack = findQuatTrack(repoUpperClip, 'spine.quaternion');
-      if (idleHipsTrack && dodgeHipsTrack && spineTrack) {
-        const qIdleHips = new THREE.Quaternion(
-          idleHipsTrack.values[0],
-          idleHipsTrack.values[1],
-          idleHipsTrack.values[2],
-          idleHipsTrack.values[3],
-        ).normalize();
-        const qDodgeHips = new THREE.Quaternion(
-          dodgeHipsTrack.values[0],
-          dodgeHipsTrack.values[1],
-          dodgeHipsTrack.values[2],
-          dodgeHipsTrack.values[3],
-        ).normalize();
-        const armObj =
-          this.modelScene?.getObjectByName('Armature') ||
-          this.modelScene?.getObjectByName('GLTF_created_0') ||
-          this.modelScene?.children.find((c) => c.children.some((ch) => (ch as THREE.Bone).isBone));
-        const qArm = armObj ? armObj.quaternion.clone() : new THREE.Quaternion();
-        const wIdle = qArm.clone().multiply(qIdleHips);
-        const wDodge = qArm.clone().multiply(qDodgeHips);
-        const fIdle = new THREE.Vector3(0, 0, 1).applyQuaternion(wIdle);
-        const fDodge = new THREE.Vector3(0, 0, 1).applyQuaternion(wDodge);
-        const yawDelta = Math.atan2(fIdle.x, fIdle.z) - Math.atan2(fDodge.x, fDodge.z);
-        const qYawModel = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawDelta);
-        const qComp = wDodge.clone().invert().multiply(qYawModel).multiply(wDodge);
-        const vals = spineTrack.values;
-        const qTmp = new THREE.Quaternion();
-        for (let i = 0; i < vals.length; i += 4) {
-          qTmp.set(vals[i], vals[i + 1], vals[i + 2], vals[i + 3]).premultiply(qComp).normalize();
-          vals[i] = qTmp.x;
-          vals[i + 1] = qTmp.y;
-          vals[i + 2] = qTmp.z;
-          vals[i + 3] = qTmp.w;
-        }
-      }
-
-      this.repositionUpperGuardAction = mixer.clipAction(repoUpperClip);
-      this.repositionUpperGuardAction.enabled = true;
-      this.repositionUpperGuardAction.setLoop(THREE.LoopRepeat, Infinity);
-      this.repositionUpperGuardAction.clampWhenFinished = false;
-      this.repositionUpperGuardAction.setEffectiveWeight(0.0);
-      this.repositionUpperGuardAction.play();
+      idleSplitUpper = idleSplit.upper;
     }
 
-    const dodgeDirs: Array<{ dir: BossDodgeDirection; clipName: string }> = [
-      { dir: 'front', clipName: 'dodge_front' },
-      { dir: 'back', clipName: 'dodge_back' },
-      { dir: 'left', clipName: 'dodge_left' },
-      { dir: 'right', clipName: 'dodge_right' },
-    ];
-    for (let i = 0; i < dodgeDirs.length; i++) {
-      const { dir, clipName } = dodgeDirs[i];
-      const dodgeClip = ModelLoader.findClip(rawClips, clipName);
-      if (dodgeClip) {
-        const split = this.splitClips.get(dodgeClip.name) || splitClipByBodyPart(dodgeClip);
-        this.splitClips.set(dodgeClip.name, split);
-        const lowerAction = mixer.clipAction(split.lower);
-        lowerAction.enabled = false;
-        lowerAction.setLoop(THREE.LoopOnce, 1);
-        lowerAction.clampWhenFinished = true;
-        lowerAction.setEffectiveWeight(0.0);
-        this.dodgeLowerActions.set(dir, lowerAction);
-      }
-    }
-
-    const turnLeftClip = ModelLoader.findClip(rawClips, 'turn_left');
-    if (turnLeftClip) {
-      const split = this.splitClips.get(turnLeftClip.name) || splitClipByBodyPart(turnLeftClip);
-      this.splitClips.set(turnLeftClip.name, split);
-      this.turnLeftAction = mixer.clipAction(split.lower);
-      this.turnLeftAction.enabled = true;
-      this.turnLeftAction.setLoop(THREE.LoopRepeat, Infinity);
-      this.turnLeftAction.clampWhenFinished = false;
-      this.turnLeftAction.setEffectiveTimeScale(1.0);
-      this.turnLeftAction.setEffectiveWeight(0.0);
-      this.turnLeftAction.play();
-    }
-
-    const turnRightClip = ModelLoader.findClip(rawClips, 'turn_right');
-    if (turnRightClip) {
-      const split = this.splitClips.get(turnRightClip.name) || splitClipByBodyPart(turnRightClip);
-      this.splitClips.set(turnRightClip.name, split);
-      this.turnRightAction = mixer.clipAction(split.lower);
-      this.turnRightAction.enabled = true;
-      this.turnRightAction.setLoop(THREE.LoopRepeat, Infinity);
-      this.turnRightAction.clampWhenFinished = false;
-      this.turnRightAction.setEffectiveTimeScale(1.0);
-      this.turnRightAction.setEffectiveWeight(0.0);
-      this.turnRightAction.play();
-    }
-
+    this.turnLayer.bindClips(mixer, rawClips, this.splitClips, idleSplitUpper);
+    this.repositionLayer.bindClips(mixer, modelScene, rawClips, this.splitClips, idleClip ?? undefined, idleSplitUpper);
     this.initLocomotionBlendLayer();
   }
 
   public clearBindings(): void {
     this.mixer = null;
-    this.modelScene = null;
     this.rawClips = [];
     this.kinematicController = null;
     this.actions.clear();
     this.currentAction = null;
     this.currentAttackAction = null;
     this.splitClips.clear();
-    this.dodgeLowerActions.clear();
-    this.activeDodgeLowerAction = null;
-    this.activeDodgeDirection = null;
-    this.repositionUpperGuardAction = null;
-    this.turnLeftAction = null;
-    this.turnRightAction = null;
-    this.turnUpperIdleAction = null;
-    this.turnDirection = null;
-    this.currentTurnLeftWeight = 0;
-    this.currentTurnRightWeight = 0;
-    this.targetTurnLeftWeight = 0;
-    this.targetTurnRightWeight = 0;
+    this.turnLayer.clearBindings();
+    this.repositionLayer.clearBindings();
     this.locomotion.clearBindings();
   }
 
@@ -237,8 +183,7 @@ export class BossUpperLowerBodyController {
   }
 
   public getActiveTurnWeight(): number {
-    const sum = this.currentTurnLeftWeight + this.currentTurnRightWeight;
-    return sum < 1.0 ? sum : 1.0;
+    return this.turnLayer.getActiveTurnWeight();
   }
 
   public updateLocomotionWeights(delta: number, strafeDir: number, radialFactor: number): void {
@@ -246,12 +191,12 @@ export class BossUpperLowerBodyController {
       delta,
       strafeDir,
       radialFactor,
-      this.getActiveTurnWeight(),
+      this.turnLayer.getActiveTurnWeight(),
       this.currentAction,
     );
     if (dominant !== null) {
       this.currentActionName = dominant;
-      if (this.turnDirection === null) {
+      if (this.turnLayer.turnDirection === null) {
         this.currentLowerActionName = dominant;
         this.currentUpperActionName = dominant;
       } else {
@@ -261,110 +206,28 @@ export class BossUpperLowerBodyController {
   }
 
   public setTurnDirection(dir: 'left' | 'right' | null, hasCurrentAttack: boolean): void {
-    this.turnDirection = dir;
+    this.turnLayer.setDirection(dir);
     if (dir === 'left') {
-      this.targetTurnLeftWeight = 1.0;
-      this.targetTurnRightWeight = 0.0;
       this.currentLowerActionName = 'turn_left';
-      if (!hasCurrentAttack) {
-        this.currentUpperActionName = 'idle';
-      }
+      if (!hasCurrentAttack) this.currentUpperActionName = 'idle';
     } else if (dir === 'right') {
-      this.targetTurnLeftWeight = 0.0;
-      this.targetTurnRightWeight = 1.0;
       this.currentLowerActionName = 'turn_right';
-      if (!hasCurrentAttack) {
-        this.currentUpperActionName = 'idle';
-      }
-    } else {
-      this.targetTurnLeftWeight = 0.0;
-      this.targetTurnRightWeight = 0.0;
-      if (!hasCurrentAttack) {
-        const base = this.currentActionName || 'idle';
-        this.currentLowerActionName = base;
-        this.currentUpperActionName = base;
-      }
+      if (!hasCurrentAttack) this.currentUpperActionName = 'idle';
+    } else if (!hasCurrentAttack) {
+      const base = this.currentActionName || 'idle';
+      this.currentLowerActionName = base;
+      this.currentUpperActionName = base;
     }
   }
 
   public updateTurnWeights(delta: number, hasCurrentAttack: boolean, lifecycleState: BossLifecycleState): void {
-    if (
-      hasCurrentAttack ||
-      lifecycleState === BossLifecycleState.Stagger ||
-      lifecycleState === BossLifecycleState.Dead
-    ) {
-      this.turnDirection = null;
-      this.targetTurnLeftWeight = 0;
-      this.targetTurnRightWeight = 0;
-    }
-
-    const blendRate = hasCurrentAttack ? 16.0 : 10.0;
-    this.currentTurnLeftWeight = THREE.MathUtils.damp(
-      this.currentTurnLeftWeight,
-      this.targetTurnLeftWeight,
-      blendRate,
+    this.turnLayer.updateWeights(
       delta,
+      hasCurrentAttack,
+      lifecycleState,
+      this.locomotion.locomotionMasterWeight,
+      this.locomotion.locomotionPhase,
     );
-    this.currentTurnRightWeight = THREE.MathUtils.damp(
-      this.currentTurnRightWeight,
-      this.targetTurnRightWeight,
-      blendRate,
-      delta,
-    );
-    if (this.targetTurnLeftWeight === 0 && this.currentTurnLeftWeight < 0.002) {
-      this.currentTurnLeftWeight = 0;
-    }
-    if (this.targetTurnRightWeight === 0 && this.currentTurnRightWeight < 0.002) {
-      this.currentTurnRightWeight = 0;
-    }
-
-    const master = this.locomotion.locomotionMasterWeight;
-    const totalTurnWeight = this.getActiveTurnWeight();
-    const phase = this.locomotion.locomotionPhase;
-
-    if (this.turnLeftAction) {
-      const w = this.currentTurnLeftWeight * master;
-      if (w <= 0.001) {
-        this.turnLeftAction.setEffectiveWeight(0);
-        if (this.turnLeftAction.isRunning()) this.turnLeftAction.stop();
-      } else {
-        this.turnLeftAction.enabled = true;
-        if (!this.turnLeftAction.isRunning()) this.turnLeftAction.play();
-        const tDur = this.turnLeftAction.getClip().duration;
-        if (tDur > 0) {
-          this.turnLeftAction.time = phase * tDur;
-        }
-        this.turnLeftAction.setEffectiveWeight(w);
-      }
-    }
-
-    if (this.turnRightAction) {
-      const w = this.currentTurnRightWeight * master;
-      if (w <= 0.001) {
-        this.turnRightAction.setEffectiveWeight(0);
-        if (this.turnRightAction.isRunning()) this.turnRightAction.stop();
-      } else {
-        this.turnRightAction.enabled = true;
-        if (!this.turnRightAction.isRunning()) this.turnRightAction.play();
-        const tDur = this.turnRightAction.getClip().duration;
-        if (tDur > 0) {
-          this.turnRightAction.time = phase * tDur;
-        }
-        this.turnRightAction.setEffectiveWeight(w);
-      }
-    }
-
-    if (this.turnUpperIdleAction) {
-      const w = totalTurnWeight * master;
-      if (w <= 0.001) {
-        this.turnUpperIdleAction.setEffectiveWeight(0);
-        if (this.turnUpperIdleAction.isRunning()) this.turnUpperIdleAction.stop();
-      } else {
-        this.turnUpperIdleAction.enabled = true;
-        if (!this.turnUpperIdleAction.isRunning()) this.turnUpperIdleAction.play();
-        this.turnUpperIdleAction.setEffectiveWeight(w);
-      }
-    }
   }
 
   public advanceCrossfade(delta: number): void {
@@ -383,30 +246,7 @@ export class BossUpperLowerBodyController {
       loco.repositionCrossfadeWeight = Math.max(0.0, loco.repositionCrossfadeWeight - step);
     }
 
-    if (this.activeDodgeLowerAction) {
-      if (loco.repositionCrossfadeWeight <= 0.001 && !loco.isRepositionActive) {
-        this.activeDodgeLowerAction.setEffectiveWeight(0);
-        this.activeDodgeLowerAction.stop();
-        this.activeDodgeLowerAction = null;
-        this.activeDodgeDirection = null;
-      } else {
-        this.activeDodgeLowerAction.setEffectiveWeight(loco.repositionCrossfadeWeight);
-      }
-    }
-
-    if (this.repositionUpperGuardAction) {
-      if (loco.repositionCrossfadeWeight <= 0.001 && !loco.isRepositionActive) {
-        this.repositionUpperGuardAction.setEffectiveWeight(0);
-        if (this.repositionUpperGuardAction.isRunning()) {
-          this.repositionUpperGuardAction.stop();
-        }
-      } else {
-        if (!this.repositionUpperGuardAction.isRunning()) {
-          this.repositionUpperGuardAction.play();
-        }
-        this.repositionUpperGuardAction.setEffectiveWeight(loco.repositionCrossfadeWeight);
-      }
-    }
+    this.repositionLayer.advanceWeights(loco);
 
     const fullBodyWeight = Math.max(0.0, 1.0 - loco.locomotionMasterWeight - loco.repositionCrossfadeWeight);
 
@@ -431,7 +271,8 @@ export class BossUpperLowerBodyController {
     if (!loco.isLocomotionActive && !loco.isRepositionActive) {
       const activeFullBody =
         this.currentAttackAction ??
-        (this.currentAction !== loco.idleAction && this.currentAction !== this.activeDodgeLowerAction
+        (this.currentAction !== loco.idleAction &&
+        this.currentAction !== this.repositionLayer.activeDodgeLowerAction
           ? this.currentAction
           : null);
       if (activeFullBody && (!loco.outgoingAction || !loco.outgoingAction.isRunning())) {
@@ -484,8 +325,7 @@ export class BossUpperLowerBodyController {
     airSlowdowns: Readonly<Record<BossDodgeDirection, number>>,
   ): void {
     const loco = this.locomotion;
-    const activeTurnWeight = this.getActiveTurnWeight();
-    loco.updateStridePhase(delta, worldPos, activeTurnWeight);
+    loco.updateStridePhase(delta, worldPos, this.turnLayer.getActiveTurnWeight());
 
     this.advanceCrossfade(delta);
     this.updateTurnWeights(delta, hasCurrentAttack, combatState.lifecycleState);
@@ -493,84 +333,52 @@ export class BossUpperLowerBodyController {
       this.updateLocomotionWeights(delta, 0, 0);
     }
 
-    if (this.mixer) {
-      const fullBodyWeightSum = this.getRunningFullBodyWeightSum();
-      let upperWeightSum = fullBodyWeightSum;
-      if (this.turnUpperIdleAction?.isRunning() && this.turnUpperIdleAction.enabled) {
-        upperWeightSum += this.turnUpperIdleAction.getEffectiveWeight();
-      }
-      if (this.repositionUpperGuardAction?.isRunning() && this.repositionUpperGuardAction.enabled) {
-        upperWeightSum += this.repositionUpperGuardAction.getEffectiveWeight();
-      }
+    if (!this.mixer) return;
 
-      let lowerWeightSum = fullBodyWeightSum;
-      if (this.turnLeftAction?.isRunning() && this.turnLeftAction.enabled) {
-        lowerWeightSum += this.turnLeftAction.getEffectiveWeight();
-      }
-      if (this.turnRightAction?.isRunning() && this.turnRightAction.enabled) {
-        lowerWeightSum += this.turnRightAction.getEffectiveWeight();
-      }
-      if (this.activeDodgeLowerAction?.isRunning() && this.activeDodgeLowerAction.enabled) {
-        lowerWeightSum += this.activeDodgeLowerAction.getEffectiveWeight();
-      }
+    const fullBodyWeightSum = this.getRunningFullBodyWeightSum();
+    const upperWeightSum =
+      fullBodyWeightSum + this.turnLayer.getUpperWeightSum() + this.repositionLayer.getUpperWeightSum();
+    const lowerWeightSum =
+      fullBodyWeightSum + this.turnLayer.getLowerWeightSum() + this.repositionLayer.getLowerWeightSum();
 
+    if (combatState.lifecycleState !== BossLifecycleState.Dead && (upperWeightSum < 0.05 || lowerWeightSum < 0.05)) {
+      this.applyTPoseFailSafe(combatState, hasCurrentAttack);
+    }
+
+    this.repositionLayer.updateAirborneTimeScale(this.kinematicController, combatState.lifecycleState, airSlowdowns);
+    this.mixer.update(delta);
+  }
+
+  private applyTPoseFailSafe(combatState: BossCombatState, hasCurrentAttack: boolean): void {
+    const loco = this.locomotion;
+    if (loco.isRepositionActive && this.repositionLayer.tryApplyFailSafe()) {
+      return;
+    }
+    if (this.currentAttackAction && this.currentAttackAction.isRunning()) {
+      this.currentAttackAction.enabled = true;
+      this.currentAttackAction.setEffectiveWeight(1.0);
+    } else if (
+      !loco.isLocomotionActive &&
+      this.currentAction &&
+      this.currentAction !== loco.idleAction &&
+      this.currentAction.isRunning()
+    ) {
+      this.currentAction.enabled = true;
+      this.currentAction.setEffectiveWeight(1.0);
+    } else if (loco.idleAction) {
+      loco.idleAction.enabled = true;
+      loco.idleAction.paused = false;
+      loco.idleAction.setEffectiveTimeScale(1.0);
+      loco.idleAction.play();
+      loco.idleAction.setEffectiveWeight(1.0);
       if (
-        combatState.lifecycleState !== BossLifecycleState.Dead &&
-        (upperWeightSum < 0.05 || lowerWeightSum < 0.05)
+        !hasCurrentAttack &&
+        combatState.lifecycleState !== BossLifecycleState.PhaseTransition &&
+        combatState.lifecycleState !== BossLifecycleState.Stagger
       ) {
-        if (loco.isRepositionActive && this.activeDodgeLowerAction && this.repositionUpperGuardAction) {
-          this.activeDodgeLowerAction.enabled = true;
-          this.activeDodgeLowerAction.setEffectiveWeight(1.0);
-          this.activeDodgeLowerAction.play();
-          this.repositionUpperGuardAction.enabled = true;
-          this.repositionUpperGuardAction.setEffectiveWeight(1.0);
-          this.repositionUpperGuardAction.play();
-        } else if (this.currentAttackAction && this.currentAttackAction.isRunning()) {
-          this.currentAttackAction.enabled = true;
-          this.currentAttackAction.setEffectiveWeight(1.0);
-        } else if (
-          !loco.isLocomotionActive &&
-          this.currentAction &&
-          this.currentAction !== loco.idleAction &&
-          this.currentAction.isRunning()
-        ) {
-          this.currentAction.enabled = true;
-          this.currentAction.setEffectiveWeight(1.0);
-        } else if (loco.idleAction) {
-          loco.idleAction.enabled = true;
-          loco.idleAction.paused = false;
-          loco.idleAction.setEffectiveTimeScale(1.0);
-          loco.idleAction.play();
-          loco.idleAction.setEffectiveWeight(1.0);
-          if (
-            !hasCurrentAttack &&
-            combatState.lifecycleState !== BossLifecycleState.PhaseTransition &&
-            combatState.lifecycleState !== BossLifecycleState.Stagger
-          ) {
-            loco.isLocomotionActive = true;
-            loco.locomotionMasterWeight = Math.max(loco.locomotionMasterWeight, 1.0);
-          }
-        }
+        loco.isLocomotionActive = true;
+        loco.locomotionMasterWeight = Math.max(loco.locomotionMasterWeight, 1.0);
       }
-
-      if (
-        combatState.lifecycleState === BossLifecycleState.Reposition &&
-        this.activeDodgeLowerAction &&
-        this.kinematicController
-      ) {
-        const airProg = this.kinematicController.getAirborneProgress();
-        if (airProg >= 0) {
-          const hangSlowdown = airSlowdowns[this.activeDodgeDirection ?? 'back'] ?? 0.60;
-          const apexFactor = 1.0 - hangSlowdown * Math.sin(Math.PI * airProg);
-          this.activeDodgeLowerAction.setEffectiveTimeScale(this.repositionBaseTimeScale * apexFactor);
-        } else if (this.kinematicController.currentPhase === 'Windup') {
-          this.activeDodgeLowerAction.setEffectiveTimeScale(this.repositionBaseTimeScale * 1.1);
-        } else {
-          this.activeDodgeLowerAction.setEffectiveTimeScale(this.repositionBaseTimeScale);
-        }
-      }
-
-      this.mixer.update(delta);
     }
   }
 
@@ -582,30 +390,16 @@ export class BossUpperLowerBodyController {
   ): THREE.AnimationAction | null {
     const loco = this.locomotion;
     const prevAttack =
-      this.currentAttackAction && this.currentAttackAction.isRunning()
-        ? this.currentAttackAction
-        : null;
+      this.currentAttackAction && this.currentAttackAction.isRunning() ? this.currentAttackAction : null;
     loco.isLocomotionActive = false;
     loco.isRepositionActive = false;
     loco.locomotionFadeDuration = fadeDuration;
     loco.hasStartedRecoveryBlend = false;
     this.setTurnDirection(null, true);
     this.isFullBodyExemptAttack = true;
-    if (groupPosition) {
-      groupPosition.y = 0;
-    }
+    if (groupPosition) groupPosition.y = 0;
 
-    let fullAction = this.actions.get(clipName) || null;
-    if (!fullAction) {
-      const clip = ModelLoader.findClip(this.rawClips, clipName);
-      if (clip) {
-        fullAction = this.actions.get(clip.name) || null;
-        if (!fullAction && this.mixer) {
-          fullAction = this.mixer.clipAction(clip);
-          this.actions.set(clip.name, fullAction);
-        }
-      }
-    }
+    const fullAction = this.findAction(clipName);
 
     for (const action of this.actions.values()) {
       if (action !== fullAction && action !== prevAttack && !loco.locoActionSet.has(action)) {
@@ -626,8 +420,7 @@ export class BossUpperLowerBodyController {
       if (prevAttack && prevAttack !== fullAction) {
         loco.locomotionMasterWeight = 0;
         loco.repositionCrossfadeWeight = 0;
-        this.currentTurnLeftWeight = 0;
-        this.currentTurnRightWeight = 0;
+        this.turnLayer.clearActiveWeights();
         loco.outgoingAction = prevAttack;
         fullAction.setEffectiveWeight(1.0);
         prevAttack.crossFadeTo(fullAction, fadeDuration, false);
@@ -667,20 +460,15 @@ export class BossUpperLowerBodyController {
     fadeDuration = 0.14,
   ): number {
     const loco = this.locomotion;
-    const lowerAction = this.dodgeLowerActions.get(dir) ?? null;
     const clipName = `dodge_${dir}`;
-
     const prevAttack =
-      this.currentAttackAction && this.currentAttackAction.isRunning()
-        ? this.currentAttackAction
-        : null;
+      this.currentAttackAction && this.currentAttackAction.isRunning() ? this.currentAttackAction : null;
 
     this.currentAttackAction = null;
     loco.isLocomotionActive = false;
     loco.isRepositionActive = true;
     this.isFullBodyExemptAttack = false;
     loco.hasStartedRecoveryBlend = false;
-    this.repositionBaseTimeScale = timeScale;
     loco.locomotionFadeDuration = Math.max(0.08, fadeDuration);
     this.setTurnDirection(null, false);
 
@@ -688,64 +476,20 @@ export class BossUpperLowerBodyController {
       loco.locomotionMasterWeight = 0;
       loco.repositionCrossfadeWeight = 0;
       loco.outgoingAction = prevAttack;
-    } else if (
-      loco.repositionCrossfadeWeight > 0.01 &&
-      this.activeDodgeLowerAction &&
-      this.activeDodgeLowerAction !== lowerAction
-    ) {
-      this.activeDodgeLowerAction.stop();
-      this.activeDodgeLowerAction.setEffectiveWeight(0);
-      loco.repositionCrossfadeWeight = 0;
     }
 
-    for (const [key, action] of this.dodgeLowerActions.entries()) {
-      if (key !== dir) {
-        action.stop();
-        action.setEffectiveWeight(0);
-      }
-    }
+    const { lowerAction, duration } = this.repositionLayer.startJump(
+      loco,
+      this.kinematicController,
+      !!prevAttack,
+      dir,
+      worldMoveDir,
+      distanceMeters,
+      heightMeters,
+      timeScale,
+      fadeDuration,
+    );
 
-    if (this.repositionUpperGuardAction) {
-      this.repositionUpperGuardAction.enabled = true;
-      this.repositionUpperGuardAction.paused = false;
-      this.repositionUpperGuardAction.setLoop(THREE.LoopRepeat, Infinity);
-      this.repositionUpperGuardAction.setEffectiveTimeScale(1.0);
-      if (!this.repositionUpperGuardAction.isRunning()) {
-        this.repositionUpperGuardAction.play();
-      }
-      this.repositionUpperGuardAction.setEffectiveWeight(loco.repositionCrossfadeWeight);
-    }
-
-    let duration = 1.25;
-    if (lowerAction) {
-      lowerAction.stop();
-      lowerAction.reset();
-      lowerAction.enabled = true;
-      lowerAction.paused = false;
-      lowerAction.setLoop(THREE.LoopOnce, 1);
-      lowerAction.clampWhenFinished = true;
-      lowerAction.setEffectiveTimeScale(timeScale);
-      lowerAction.setEffectiveWeight(loco.repositionCrossfadeWeight);
-      lowerAction.play();
-      const rawDur = lowerAction.getClip().duration || 0.55;
-      duration = rawDur / Math.max(0.25, timeScale * 0.65);
-      if (this.kinematicController) {
-        this.kinematicController.playAction(clipName, lowerAction, {
-          fadeDuration,
-          loop: THREE.LoopOnce,
-          clampWhenFinished: true,
-          timeScale,
-          skipMixerFade: true,
-        });
-        this.kinematicController.setDodgeMotion(worldMoveDir, distanceMeters, heightMeters);
-      }
-    } else {
-      loco.isRepositionActive = false;
-      loco.isLocomotionActive = true;
-    }
-
-    this.activeDodgeLowerAction = lowerAction;
-    this.activeDodgeDirection = dir;
     this.currentAction = lowerAction;
     this.currentActionName = clipName;
     this.currentUpperActionName = 'idle';
@@ -754,9 +498,7 @@ export class BossUpperLowerBodyController {
   }
 
   public isRepositionJumpFinished(): boolean {
-    if (!this.activeDodgeLowerAction) return true;
-    const dur = this.activeDodgeLowerAction.getClip().duration || 0.55;
-    return this.activeDodgeLowerAction.time >= dur * 0.90 || !this.activeDodgeLowerAction.isRunning();
+    return this.repositionLayer.isFinished();
   }
 
   public beginRecoveryBlendToIdle(fadeDuration = 0.40): void {
@@ -820,7 +562,7 @@ export class BossUpperLowerBodyController {
     this.currentAction = loco.idleAction;
     this.currentActionName = 'idle';
     this.currentUpperActionName = 'idle';
-    if (this.turnDirection === null) {
+    if (this.turnLayer.turnDirection === null) {
       this.currentLowerActionName = 'idle';
     }
   }
@@ -834,13 +576,7 @@ export class BossUpperLowerBodyController {
     hasCurrentAttack = false,
   ): THREE.AnimationAction | null {
     const loco = this.locomotion;
-    let action = this.actions.get(name);
-    if (!action) {
-      const clip = ModelLoader.findClip(this.rawClips, name);
-      if (clip) {
-        action = this.actions.get(clip.name);
-      }
-    }
+    const action = this.findAction(name);
     if (!action) return null;
 
     const isIdleTarget = action === loco.idleAction;
@@ -863,7 +599,7 @@ export class BossUpperLowerBodyController {
     const prevNonLoco =
       this.currentAction &&
       this.currentAction !== loco.idleAction &&
-      this.currentAction !== this.activeDodgeLowerAction &&
+      this.currentAction !== this.repositionLayer.activeDodgeLowerAction &&
       this.currentAction.isRunning()
         ? this.currentAction
         : null;
@@ -885,8 +621,7 @@ export class BossUpperLowerBodyController {
 
     if (prevNonLoco && prevNonLoco !== action) {
       loco.locomotionMasterWeight = 0;
-      this.currentTurnLeftWeight = 0;
-      this.currentTurnRightWeight = 0;
+      this.turnLayer.clearActiveWeights();
       loco.outgoingAction = prevNonLoco;
       action.setEffectiveWeight(1.0);
       prevNonLoco.crossFadeTo(action, fadeDuration, false);
@@ -929,74 +664,15 @@ export class BossUpperLowerBodyController {
     isActivelyMoving: boolean,
     isBlockedByAttackOrStagger: boolean,
   ): void {
-    if (isBlockedByAttackOrStagger) {
-      this.setTurnDirection(null, true);
-      return;
-    }
-
-    const targetAngle = yawToTargetXZ(
-      bossGroup.position.x,
-      bossGroup.position.z,
-      targetPos.x,
-      targetPos.z,
+    this.turnLayer.faceTarget(
+      bossGroup,
+      targetPos,
+      turnRateOrMaxTurnRate,
+      delta,
+      isActivelyMoving,
+      isBlockedByAttackOrStagger,
+      this.onTurnDirChanged,
     );
-    const diff = wrapAngleRad(targetAngle - bossGroup.rotation.y);
-
-    const absDiff = Math.abs(diff);
-
-    if (isActivelyMoving && absDiff <= 0.70) {
-      this.setTurnDirection(null, false);
-      if (absDiff > 0.015) {
-        if (delta !== undefined) {
-          const maxStep = turnRateOrMaxTurnRate * delta;
-          bossGroup.rotation.y += Math.sign(diff) * Math.min(absDiff, maxStep);
-        } else {
-          bossGroup.rotation.y += diff * Math.min(1.0, turnRateOrMaxTurnRate);
-        }
-      }
-      return;
-    }
-
-    const enterThreshold = 0.11;
-    const exitThreshold = 0.035;
-    if (this.turnDirection === null) {
-      if (diff > enterThreshold) {
-        this.setTurnDirection('left', false);
-      } else if (diff < -enterThreshold) {
-        this.setTurnDirection('right', false);
-      } else {
-        return;
-      }
-    } else if (this.turnDirection === 'left') {
-      if (diff < -enterThreshold) {
-        this.setTurnDirection('right', false);
-      } else if (diff <= exitThreshold) {
-        this.setTurnDirection(null, false);
-        return;
-      }
-    } else {
-      if (diff > enterThreshold) {
-        this.setTurnDirection('left', false);
-      } else if (diff >= -exitThreshold) {
-        this.setTurnDirection(null, false);
-        return;
-      }
-    }
-
-    const activeTurnWeight = diff > 0 ? this.currentTurnLeftWeight : this.currentTurnRightWeight;
-    const hasTurnActions = this.turnLeftAction !== null || this.turnRightAction !== null;
-    const syncScale = hasTurnActions ? Math.min(1.0, activeTurnWeight) : 1.0;
-    if (syncScale <= 0.01) {
-      return;
-    }
-
-    if (delta !== undefined) {
-      const maxStep = turnRateOrMaxTurnRate * delta * syncScale;
-      const step = Math.sign(diff) * Math.min(absDiff, maxStep);
-      bossGroup.rotation.y += step;
-    } else {
-      bossGroup.rotation.y += diff * Math.min(1.0, turnRateOrMaxTurnRate) * syncScale;
-    }
   }
 
   public reset(): void {
@@ -1021,38 +697,17 @@ export class BossUpperLowerBodyController {
     this.isFullBodyExemptAttack = false;
 
     this.locomotion.reset();
-
     this.setTurnDirection(null, false);
-    this.activeDodgeLowerAction = null;
-    this.activeDodgeDirection = null;
-    for (const action of this.dodgeLowerActions.values()) {
-      action.stop();
-      action.reset();
-      action.setEffectiveWeight(0);
-    }
-    this.repositionUpperGuardAction?.stop();
-    this.repositionUpperGuardAction?.setEffectiveWeight(0);
-    this.currentTurnLeftWeight = 0;
-    this.currentTurnRightWeight = 0;
-    this.targetTurnLeftWeight = 0;
-    this.targetTurnRightWeight = 0;
-    this.turnLeftAction?.setEffectiveWeight(0);
-    this.turnRightAction?.setEffectiveWeight(0);
-    this.turnUpperIdleAction?.setEffectiveWeight(0);
+    this.repositionLayer.reset();
+    this.turnLayer.reset();
 
     this.initLocomotionBlendLayer();
     this.mixer?.update(0);
   }
 
   public dispose(): void {
-    this.turnLeftAction?.stop();
-    this.turnRightAction?.stop();
-    this.turnUpperIdleAction?.stop();
-    this.repositionUpperGuardAction?.stop();
-    for (const action of this.dodgeLowerActions.values()) {
-      action.stop();
-    }
-    this.dodgeLowerActions.clear();
+    this.turnLayer.dispose();
+    this.repositionLayer.dispose();
     this.splitClips.clear();
     if (this.mixer) {
       this.mixer.stopAllAction();
