@@ -2,7 +2,24 @@
 
 This document provides essential instructions, architectural guidelines, and skill references for any AI agent working on this codebase.
 
-> **STRICT ARCHITECTURAL MANDATE:** Before designing, refactoring, or adding any system, read [`DESIGN_PHILOSOPHY.md`](file:///c:/Users/hp/projects/app/souls-browser/DESIGN_PHILOSOPHY.md) and [`ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/ARCHITECTURE.md). All code must strictly follow their design patterns (Flat Composition, Pre-Allocated State+Strategy, Frozen Flyweight configs, Typed Primitive Observers, Data-Driven tables, Centralized zero-alloc math) and locked 60 FPS hot-loop invariants.
+> **STRICT ARCHITECTURAL MANDATE:** Before designing, refactoring, or adding any system, read [`docs/DESIGN_PHILOSOPHY.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/DESIGN_PHILOSOPHY.md) and [`docs/ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/ARCHITECTURE.md). All code must strictly follow their design patterns (Flat Composition, Pre-Allocated State+Strategy, Frozen Flyweight configs, Typed Primitive Observers, Data-Driven tables, Centralized zero-alloc math) and locked 60 FPS hot-loop invariants.
+
+---
+
+## Project Documentation (`docs/`)
+
+All project markdown documentation lives under [`docs/`](file:///c:/Users/hp/projects/app/souls-browser/docs):
+
+| Document | Purpose |
+| :--- | :--- |
+| [`docs/DESIGN_PHILOSOPHY.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/DESIGN_PHILOSOPHY.md) | Core design patterns, 60 FPS hot-loop invariants, and refactoring protocol |
+| [`docs/ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/ARCHITECTURE.md) | Engine loop, Boss & Player module layouts, invariants, and perf baseline |
+| [`docs/HANDOFF.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/HANDOFF.md) | Project handoff notes and milestone status |
+| [`docs/MODEL_PIPELINE.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/MODEL_PIPELINE.md) | GLB character/weapon import, scaling, and socket bone conventions |
+| [`docs/SKIN_PIPELINE.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/SKIN_PIPELINE.md) | Multi-skin registry (`SkinRegistry`), public/private skins, and overrides |
+| [`docs/DUAL_TRACK_ASSET_TEST_HARNESS.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/DUAL_TRACK_ASSET_TEST_HARNESS.md) | `asset-test.html` dual-track duel, socket tuning, and inspection harness |
+| [`docs/SYSTEM_ARCHITECTURE_AND_MULTIPLAYER_ROADMAP.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/SYSTEM_ARCHITECTURE_AND_MULTIPLAYER_ROADMAP.md) | System architecture overview and multiplayer roadmap |
+| [`docs/VFX_FIX_SESSION_CONTEXT.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/VFX_FIX_SESSION_CONTEXT.md) | VFX (`three.quarks`, ribbons, decals) architecture and troubleshooting |
 
 ---
 
@@ -11,14 +28,14 @@ This document provides essential instructions, architectural guidelines, and ski
 **ALWAYS ask the user about the architecture to implement for the next step before writing code** whenever starting a refactor slice, new gameplay/engine module, or multi-file architectural change:
 1. Propose the concrete next slice (target files, module seams, design pattern, config placement, and what existing behavior stays unchanged).
 2. Explicitly ask the user to confirm or adjust the architectural approach for that step before making file edits.
-3. Execute only one focused, reversible slice at a time (`Baseline -> Align on Architecture -> Implement Slice -> Verify Build/Tests/Profiler -> Update ARCHITECTURE.md`).
+3. Execute only one focused, reversible slice at a time (`Baseline -> Align on Architecture -> Implement Slice -> Verify Build/Tests/Profiler -> Update docs/ARCHITECTURE.md`).
 
 ---
 
 ## 1. Project Overview & Architecture
 
 - **Stack:** Three.js (`^0.184.0`), TypeScript (strict mode), Vite (`^8.3.6`), Playwright (`^1.60.0`), Web Audio API, `three.quarks` (`^0.17.1`).
-- **Design Philosophy:** Elden Ring / Dark Souls third-person boss encounter running locally in the browser at a locked 60 FPS. See [`DESIGN_PHILOSOPHY.md`](file:///c:/Users/hp/projects/app/souls-browser/DESIGN_PHILOSOPHY.md) for strict architecture & pattern rules.
+- **Design Philosophy:** Elden Ring / Dark Souls third-person boss encounter running locally in the browser at a locked 60 FPS. See [`docs/DESIGN_PHILOSOPHY.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/DESIGN_PHILOSOPHY.md) for strict architecture & pattern rules.
 - **Fixed Timestep Simulation:** 60Hz update loop in `src/core/Loop.ts` decoupling game logic from display framerate.
 - **Root Motion Combat Kinematics:** Movements and attacks are driven by `src/combat/KinematicCombatController.ts`.
 
@@ -30,7 +47,7 @@ Specialized domain skills, design references, and scripts are maintained in the 
 
 | Skill Directory | Focus Area | Key References to Read |
 | :--- | :--- | :--- |
-| [`.agents/skills/browser-game-architect/`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/browser-game-architect/SKILL.md) | **Design patterns & 60fps architecture** (Flat Composition, State+Strategy, Flyweights, zero-alloc hot loops) | [`DESIGN_PHILOSOPHY.md`](file:///c:/Users/hp/projects/app/souls-browser/DESIGN_PHILOSOPHY.md), [`ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/ARCHITECTURE.md) |
+| [`.agents/skills/browser-game-architect/`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/browser-game-architect/SKILL.md) | **Design patterns & 60fps architecture** (Flat Composition, State+Strategy, Flyweights, zero-alloc hot loops) | [`docs/DESIGN_PHILOSOPHY.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/DESIGN_PHILOSOPHY.md), [`docs/ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/ARCHITECTURE.md) |
 | [`.agents/skills/code-simplification/`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/code-simplification/SKILL.md) | Consolidating duplicated logic, flattening nesting, preserving exact behavior | — |
 | [`.agents/skills/performance-optimization/`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/performance-optimization/SKILL.md) | Bottleneck diagnosis, baseline-first optimization workflow | — |
 | [`.agents/skills/threejs-gameplay-systems/`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/threejs-gameplay-systems/SKILL.md) | Combat mechanics, locomotion feel, state machines, encounters, hitstop | [`references/game-feel.md`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/threejs-gameplay-systems/references/game-feel.md), [`references/genre-design.md`](file:///c:/Users/hp/projects/app/souls-browser/.agents/skills/threejs-gameplay-systems/references/genre-design.md) |
@@ -54,17 +71,9 @@ Specialized domain skills, design references, and scripts are maintained in the 
 2. **Boss Configuration & Modular Architecture:**
    - Combat tuning, Phase 1/2 pacing, and per-action timing/damage live in `Object.freeze()` Flyweight configs under [`src/config/boss/`](file:///c:/Users/hp/projects/app/souls-browser/src/config/boss/actions/index.ts) (`bossPacing.config.ts` and `actions/*.config.ts`), consumed by [`src/combat/FrameCombat.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/combat/FrameCombat.ts), [`src/config/bossAttackConfig.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/config/bossAttackConfig.ts), and `BOSS_CONFIG` at the top of [`src/entities/boss/BossAI.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/boss/BossAI.ts).
    - Never hardcode movement velocities or turn rates inside switch branches.
-   - [`BossCharacter`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/BossCharacter.ts) is a flat composition root (`combatState`, `locomotion`, `bodyController`, `actionRunner`) with pre-allocated State+Strategy actions in [`src/entities/boss/actions/`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/boss/actions/BossActionRunner.ts) and primitive signals in [`BossCombatSignals.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/boss/combat/BossCombatSignals.ts). See [`ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/ARCHITECTURE.md) for module layout and mandatory 60fps hot-loop invariants (zero per-frame allocations, zero-weight directional clip culling keeping `idleAction` active when `master > 0`, single `modelScene.updateMatrixWorld(true)`, dirty-checked compositor HUD, and GPU dust).
+   - [`BossCharacter`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/BossCharacter.ts) is a flat composition root (`combatState`, `locomotion`, `bodyController`, `actionRunner`) with pre-allocated State+Strategy actions in [`src/entities/boss/actions/`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/boss/actions/BossActionRunner.ts) and primitive signals in [`BossCombatSignals.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/entities/boss/combat/BossCombatSignals.ts). See [`docs/ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/ARCHITECTURE.md) for module layout and mandatory 60fps hot-loop invariants (zero per-frame allocations, zero-weight directional clip culling keeping `idleAction` active when `master > 0`, single `modelScene.updateMatrixWorld(true)`, dirty-checked compositor HUD, and GPU dust).
 
 3. **Hand Socket Transforms:**
    - Default sockets for weapon and healing flask are configured in [`src/combat/WeaponSocketConfig.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/combat/WeaponSocketConfig.ts).
    - Visual tuning can be inspected and exported via Window 3 in [`asset-test.html`](file:///c:/Users/hp/projects/app/souls-browser/asset-test.html).
 
-4. **Verification & Quality Gate:**
-   - Always run `npm run build` (`tsc && vite build`) to ensure 0 TypeScript and bundling errors.
-   - Run relevant Playwright test suites before marking tasks complete:
-     - `npx playwright test tests/boss-ai-strafe.spec.ts tests/ds3-locomotion-phase2.spec.ts tests/asset-test-dual-track.spec.ts --project=desktop-chrome`
-     - `npx playwright test tests/vfx-combat.spec.ts --project=desktop-chrome`
-     - `npx playwright test tests/performance-profiler-run.spec.ts --project=desktop-chrome` (`node scripts/analyze-report.mjs` to check `>= 58–60 FPS` wall-clock & `0` spikes `> 25ms`)
-     - `npx playwright test tests/upper-lower-animation-layering.spec.ts --project=desktop-chrome`
-     - `npx playwright test tests/combat.spec.ts --project=desktop-chrome`
