@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { splitClipByBodyPart } from '../../../utils/AnimationSplitter';
+import { configureAction, getOrSplitClip } from '../../../utils/AnimationActionUtils';
 import { ModelLoader } from '../../../utils/ModelLoader';
 import { wrapAngleRad, yawToTargetXZ } from '../../../math/SpatialMath';
 import { BossLifecycleState } from '../combat/BossCombatState';
@@ -25,12 +25,13 @@ export class BossTurnLayerController {
     idleSplitUpper?: THREE.AnimationClip,
   ): void {
     if (idleSplitUpper) {
-      this.turnUpperIdleAction = mixer.clipAction(idleSplitUpper);
-      this.turnUpperIdleAction.enabled = true;
-      this.turnUpperIdleAction.setLoop(THREE.LoopRepeat, Infinity);
-      this.turnUpperIdleAction.clampWhenFinished = false;
-      this.turnUpperIdleAction.setEffectiveWeight(0.0);
-      this.turnUpperIdleAction.play();
+      this.turnUpperIdleAction = configureAction(mixer.clipAction(idleSplitUpper), {
+        enabled: true,
+        loop: THREE.LoopRepeat,
+        clampWhenFinished: false,
+        weight: 0.0,
+        play: true,
+      });
     }
 
     this.turnLeftAction = this.bindLowerTurnClip(mixer, rawClips, splitClips, 'turn_left');
@@ -45,16 +46,15 @@ export class BossTurnLayerController {
   ): THREE.AnimationAction | null {
     const clip = ModelLoader.findClip(rawClips, clipKey);
     if (!clip) return null;
-    const split = splitClips.get(clip.name) || splitClipByBodyPart(clip);
-    splitClips.set(clip.name, split);
-    const action = mixer.clipAction(split.lower);
-    action.enabled = true;
-    action.setLoop(THREE.LoopRepeat, Infinity);
-    action.clampWhenFinished = false;
-    action.setEffectiveTimeScale(1.0);
-    action.setEffectiveWeight(0.0);
-    action.play();
-    return action;
+    const split = getOrSplitClip(clip, splitClips);
+    return configureAction(mixer.clipAction(split.lower), {
+      enabled: true,
+      loop: THREE.LoopRepeat,
+      clampWhenFinished: false,
+      timeScale: 1.0,
+      weight: 0.0,
+      play: true,
+    });
   }
 
   public clearBindings(): void {

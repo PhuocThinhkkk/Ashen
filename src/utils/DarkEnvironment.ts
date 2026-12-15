@@ -1,6 +1,20 @@
 import * as THREE from 'three';
 import { getAssetUrl } from './assetPath';
 
+const ENV_LIGHT_CARDS: ReadonlyArray<{
+  readonly width: number;
+  readonly height: number;
+  readonly rgb: readonly [number, number, number];
+  readonly pos: readonly [number, number, number];
+}> = Object.freeze([
+  // HDR Cool Moonlight key lobe (aligned with moonLight at (-14, 24, 16))
+  { width: 7, height: 7, rgb: [5.5, 7.2, 10.5], pos: [-5.6, 9.6, 6.4] },
+  // Secondary cool rim lobe (opposite/overhead grazing highlight for helmet & pauldrons)
+  { width: 8, height: 4, rgb: [1.8, 2.5, 4.0], pos: [6, 5, -7] },
+  // Subtle warm ember/ash bounce from the arena floor
+  { width: 8, height: 4, rgb: [2.4, 1.15, 0.55], pos: [4, -3, 5] },
+]);
+
 /**
  * Generates a true HDR dark-fantasy environment cubemap once via PMREMGenerator.
  * Uses un-clamped HDR light cards (RGB > 1.0, toneMapped: false) aligned with
@@ -11,7 +25,6 @@ export function createDarkFantasyEnvMap(renderer: THREE.WebGLRenderer): THREE.Te
   const envScene = new THREE.Scene();
   envScene.background = new THREE.Color(0x05070c);
 
-  // Subtle dark slate-blue night sky dome
   const skyGeo = new THREE.SphereGeometry(14, 16, 12);
   const skyMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color().setRGB(0.14, 0.22, 0.38),
@@ -20,41 +33,21 @@ export function createDarkFantasyEnvMap(renderer: THREE.WebGLRenderer): THREE.Te
   });
   envScene.add(new THREE.Mesh(skyGeo, skyMat));
 
-  // HDR Cool Moonlight key lobe (aligned with moonLight at (-14, 24, 16))
-  const moonCardGeo = new THREE.PlaneGeometry(7, 7);
-  const moonCardMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(5.5, 7.2, 10.5),
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
-  const moonCard = new THREE.Mesh(moonCardGeo, moonCardMat);
-  moonCard.position.set(-5.6, 9.6, 6.4);
-  moonCard.lookAt(0, 0, 0);
-  envScene.add(moonCard);
-
-  // Secondary cool rim lobe (opposite/overhead grazing highlight for helmet & pauldrons)
-  const rimCardGeo = new THREE.PlaneGeometry(8, 4);
-  const rimCardMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(1.8, 2.5, 4.0),
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
-  const rimCard = new THREE.Mesh(rimCardGeo, rimCardMat);
-  rimCard.position.set(6, 5, -7);
-  rimCard.lookAt(0, 0, 0);
-  envScene.add(rimCard);
-
-  // Subtle warm ember/ash bounce from the arena floor
-  const emberCardGeo = new THREE.PlaneGeometry(8, 4);
-  const emberCardMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.4, 1.15, 0.55),
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
-  const emberCard = new THREE.Mesh(emberCardGeo, emberCardMat);
-  emberCard.position.set(4, -3, 5);
-  emberCard.lookAt(0, 0, 0);
-  envScene.add(emberCard);
+  const cardDisposables: Array<{ geo: THREE.PlaneGeometry; mat: THREE.MeshBasicMaterial }> = [];
+  for (let i = 0; i < ENV_LIGHT_CARDS.length; i++) {
+    const spec = ENV_LIGHT_CARDS[i];
+    const geo = new THREE.PlaneGeometry(spec.width, spec.height);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(spec.rgb[0], spec.rgb[1], spec.rgb[2]),
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const card = new THREE.Mesh(geo, mat);
+    card.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+    card.lookAt(0, 0, 0);
+    envScene.add(card);
+    cardDisposables.push({ geo, mat });
+  }
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
@@ -62,12 +55,10 @@ export function createDarkFantasyEnvMap(renderer: THREE.WebGLRenderer): THREE.Te
 
   skyGeo.dispose();
   skyMat.dispose();
-  moonCardGeo.dispose();
-  moonCardMat.dispose();
-  rimCardGeo.dispose();
-  rimCardMat.dispose();
-  emberCardGeo.dispose();
-  emberCardMat.dispose();
+  for (let i = 0; i < cardDisposables.length; i++) {
+    cardDisposables[i].geo.dispose();
+    cardDisposables[i].mat.dispose();
+  }
   pmrem.dispose();
 
   return rt.texture;

@@ -310,6 +310,7 @@ export class EstusHealVFX {
       playerBasePos.y + 1.3,
       playerBasePos.z,
     );
+    this.healLight.visible = true;
     this.healLight.intensity = 3.6;
     this.lightTimer = this.lightDuration;
   }
@@ -320,8 +321,9 @@ export class EstusHealVFX {
       const t = this.lightTimer / this.lightDuration;
       // Smooth quadratic falloff matching Estus ember fade
       this.healLight.intensity = 3.6 * t * t;
-    } else if (this.healLight.intensity > 0) {
+    } else if (this.healLight.visible || this.healLight.intensity > 0) {
       this.healLight.intensity = 0;
+      this.healLight.visible = false;
     }
   }
 
@@ -349,6 +351,7 @@ export class EstusHealVFX {
     this.currentIndex = 0;
     this.lightTimer = 0;
     this.healLight.intensity = 0;
+    this.healLight.visible = false;
   }
 
   public dispose(): void {

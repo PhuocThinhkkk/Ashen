@@ -33,6 +33,7 @@ import {
   resolveSpineChainBones,
 } from '../utils/CharacterRigAssembler';
 import { disposeObject3D } from '../utils/dispose';
+import { configureAction } from '../utils/AnimationActionUtils';
 import { clampCircleXZ, forwardFromYawXZ } from '../math/SpatialMath';
 
 const _playerHitboxScratch = new THREE.Vector3();
@@ -69,26 +70,16 @@ export class PlayerCharacter {
   public set maxStamina(v: number) { this.combatState.maxStamina = v; }
   public get stamina(): number { return this.combatState.stamina; }
   public set stamina(v: number) { this.combatState.stamina = v; }
-  public get staminaRegenDelay(): number { return this.combatState.staminaRegenDelay; }
-  public set staminaRegenDelay(v: number) { this.combatState.staminaRegenDelay = v; }
 
   public get state(): PlayerState { return this.combatState.state; }
   public set state(v: PlayerState) { this.combatState.setState(v); }
 
   public get currentAttack(): AttackDefinition | null { return this.combatState.currentAttack; }
   public set currentAttack(v: AttackDefinition | null) { this.combatState.currentAttack = v; }
-  public get attackTimer(): number { return this.combatState.attackTimer; }
-  public set attackTimer(v: number) { this.combatState.attackTimer = v; }
   public get attackPhase(): PlayerAttackPhase { return this.combatState.attackPhase; }
   public set attackPhase(v: PlayerAttackPhase) { this.combatState.setAttackPhase(v); }
-  public get comboStep(): number { return this.combatState.comboStep; }
-  public set comboStep(v: number) { this.combatState.comboStep = v; }
-  public get comboQueued(): boolean { return this.combatState.comboQueued; }
-  public set comboQueued(v: boolean) { this.combatState.comboQueued = v; }
   public get hasHitCurrentSwing(): boolean { return this.combatState.hasHitCurrentSwing; }
   public set hasHitCurrentSwing(v: boolean) { this.combatState.hasHitCurrentSwing = v; }
-  public get hasSpawnedSlashArc(): boolean { return this.combatState.hasSpawnedSlashArc; }
-  public set hasSpawnedSlashArc(v: boolean) { this.combatState.hasSpawnedSlashArc = v; }
 
   private isPlayerTrailActive = false;
   private readonly trailBaseScratch = new THREE.Vector3();
@@ -96,11 +87,8 @@ export class PlayerCharacter {
 
   public get dodgeTimer(): number { return this.combatState.dodgeTimer; }
   public set dodgeTimer(v: number) { this.combatState.dodgeTimer = v; }
-  public get dodgeDirection(): THREE.Vector3 { return this.combatState.dodgeDirection; }
   public get isInvulnerable(): boolean { return this.combatState.isInvulnerable; }
   public set isInvulnerable(v: boolean) { this.combatState.isInvulnerable = v; }
-  public get isIFrameVisualActive(): boolean { return this.combatState.isIFrameVisualActive; }
-  public set isIFrameVisualActive(v: boolean) { this.combatState.isIFrameVisualActive = v; }
 
   public get staggerTimer(): number { return this.combatState.staggerTimer; }
   public set staggerTimer(v: number) { this.combatState.staggerTimer = v; }
@@ -121,95 +109,13 @@ export class PlayerCharacter {
   // Drinking While Walking State & Limited Heal Charges
   public get isDrinking(): boolean { return this.combatState.isDrinking; }
   public set isDrinking(v: boolean) { this.combatState.isDrinking = v; }
-  public get drinkTimer(): number { return this.combatState.drinkTimer; }
-  public set drinkTimer(v: number) { this.combatState.drinkTimer = v; }
   public readonly drinkDuration = PLAYER_CONFIG.flask.drinkDuration;
-  public get hasHealedDuringDrink(): boolean { return this.combatState.hasHealedDuringDrink; }
-  public set hasHealedDuringDrink(v: boolean) { this.combatState.hasHealedDuringDrink = v; }
   public get maxHealCharges(): number { return this.combatState.maxHealCharges; }
   public set maxHealCharges(v: number) { this.combatState.maxHealCharges = v; }
   public get healCharges(): number { return this.combatState.healCharges; }
   public set healCharges(v: number) { this.combatState.healCharges = v; }
   public flaskMesh: THREE.Group | null = null;
   public leftHandBone: THREE.Object3D | null = null;
-
-  public get isPivot180(): boolean { return this.combatState.isPivot180; }
-  public set isPivot180(v: boolean) { this.combatState.isPivot180 = v; }
-  public get pivot180Timer(): number { return this.combatState.pivot180Timer; }
-  public set pivot180Timer(v: number) { this.combatState.pivot180Timer = v; }
-  public get pivotTargetYaw(): number { return this.combatState.pivotTargetYaw; }
-  public set pivotTargetYaw(v: number) { this.combatState.pivotTargetYaw = v; }
-  public get isRunStopping(): boolean { return this.combatState.isRunStopping; }
-  public set isRunStopping(v: boolean) { this.combatState.isRunStopping = v; }
-  public get runStopTimer(): number { return this.combatState.runStopTimer; }
-  public set runStopTimer(v: number) { this.combatState.runStopTimer = v; }
-  public get wasSprinting(): boolean { return this.combatState.wasSprinting; }
-  public set wasSprinting(v: boolean) { this.combatState.wasSprinting = v; }
-
-  public get upperBodyAction(): THREE.AnimationAction | null {
-    return this.animator.upperBodyAction;
-  }
-  public set upperBodyAction(action: THREE.AnimationAction | null) {
-    this.animator.upperBodyAction = action;
-  }
-
-  public get lowerBodyAction(): THREE.AnimationAction | null {
-    return this.animator.lowerBodyAction;
-  }
-  public set lowerBodyAction(action: THREE.AnimationAction | null) {
-    this.animator.lowerBodyAction = action;
-  }
-
-  public get currentUpperActionName(): string {
-    return this.animator.currentUpperActionName;
-  }
-  public set currentUpperActionName(name: string) {
-    this.animator.currentUpperActionName = name;
-  }
-
-  public get currentLowerActionName(): string {
-    return this.animator.currentLowerActionName;
-  }
-  public set currentLowerActionName(name: string) {
-    this.animator.currentLowerActionName = name;
-  }
-
-  public get currentActionName(): string {
-    return this.animator.currentActionName;
-  }
-  public set currentActionName(name: string) {
-    this.animator.currentActionName = name;
-  }
-
-  public get currentAction(): THREE.AnimationAction | null {
-    return this.animator.currentAction;
-  }
-  public set currentAction(action: THREE.AnimationAction | null) {
-    this.animator.currentAction = action;
-  }
-
-  public get isUpperBodyOverride(): boolean {
-    return this.animator.isUpperBodyOverride;
-  }
-  public set isUpperBodyOverride(val: boolean) {
-    this.animator.isUpperBodyOverride = val;
-  }
-
-  public get upperActions(): Map<string, THREE.AnimationAction> {
-    return this.animator.upperActions;
-  }
-
-  public get lowerActions(): Map<string, THREE.AnimationAction> {
-    return this.animator.lowerActions;
-  }
-
-  public get splitClips(): Map<string, { upper: THREE.AnimationClip; lower: THREE.AnimationClip }> {
-    return this.animator.splitClips;
-  }
-
-  public get actions(): Map<string, THREE.AnimationAction> {
-    return this.animator.actions;
-  }
 
   // Model & Animation State
   public isLoaded = false;
@@ -554,7 +460,7 @@ export class PlayerCharacter {
       this.spineBones,
       this.modelScene,
       this.handBone,
-      this.isAirborneAttack && this.isUpperBodyOverride,
+      this.isAirborneAttack && this.animator.isUpperBodyOverride,
     );
   }
 
@@ -590,15 +496,15 @@ export class PlayerCharacter {
         this.isPlayerTrailActive = false;
         this.vfxSystem?.endBladeTrail('player');
       }
-      if (this.currentActionName !== 'death') {
+      if (this.animator.currentActionName !== 'death') {
         this.playFullBodyAction('death', 0.1, THREE.LoopOnce, true, 1.0);
       }
       return;
     }
 
     // 4. Stamina Regeneration
-    if (this.staminaRegenDelay > 0) {
-      this.staminaRegenDelay -= delta;
+    if (this.combatState.staminaRegenDelay > 0) {
+      this.combatState.staminaRegenDelay -= delta;
     } else if (
       this.stamina < this.maxStamina &&
       this.combatState.lifecycleState !== PlayerLifecycleState.Dodge &&
@@ -642,7 +548,7 @@ export class PlayerCharacter {
     if (trailShouldBeActive) {
       if (!this.isPlayerTrailActive) {
         this.isPlayerTrailActive = true;
-        this.hasSpawnedSlashArc = true;
+        this.combatState.hasSpawnedSlashArc = true;
         const isHeavy = !!this.currentAttack?.isHeavy;
         const trailColor = isHeavy
           ? PLAYER_CONFIG.combat.heavyTrailColorHex
@@ -708,41 +614,26 @@ export class PlayerCharacter {
     if (this.mixer) {
       this.mixer.stopAllAction();
     }
-    for (const action of this.upperActions.values()) {
-      action.stop();
-      action.reset();
-      action.enabled = true;
-      action.setEffectiveWeight(1.0);
-      action.setEffectiveTimeScale(1.0);
-      action.clampWhenFinished = false;
-      action.paused = false;
-    }
-    for (const action of this.lowerActions.values()) {
-      action.stop();
-      action.reset();
-      action.enabled = true;
-      action.setEffectiveWeight(1.0);
-      action.setEffectiveTimeScale(1.0);
-      action.clampWhenFinished = false;
-      action.paused = false;
-    }
-    for (const action of this.actions.values()) {
-      action.stop();
-      action.reset();
-      action.enabled = true;
-      action.setEffectiveWeight(1.0);
-      action.setEffectiveTimeScale(1.0);
-      action.clampWhenFinished = false;
-      action.paused = false;
-    }
+    const resetOpts = {
+      stopFirst: true,
+      reset: true,
+      enabled: true,
+      weight: 1.0,
+      timeScale: 1.0,
+      clampWhenFinished: false,
+      paused: false,
+    };
+    for (const action of this.animator.upperActions.values()) configureAction(action, resetOpts);
+    for (const action of this.animator.lowerActions.values()) configureAction(action, resetOpts);
+    for (const action of this.animator.actions.values()) configureAction(action, resetOpts);
 
-    this.upperBodyAction = null;
-    this.lowerBodyAction = null;
-    this.currentUpperActionName = '';
-    this.currentLowerActionName = '';
-    this.currentAction = null;
-    this.currentActionName = '';
-    this.isUpperBodyOverride = false;
+    this.animator.upperBodyAction = null;
+    this.animator.lowerBodyAction = null;
+    this.animator.currentUpperActionName = '';
+    this.animator.currentLowerActionName = '';
+    this.animator.currentAction = null;
+    this.animator.currentActionName = '';
+    this.animator.isUpperBodyOverride = false;
 
     // 3. Play Idle immediately with 0 fade so reset() never freezes in T-pose on first frame
     this.playFullBodyAction('idle', 0.0);

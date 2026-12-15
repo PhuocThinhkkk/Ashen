@@ -14,6 +14,7 @@ import { Arena } from '../world/Arena';
 import { SettingsManager } from '../systems/SettingsManager';
 import { applyShadowQuality, buildDarkFantasySceneEnvironment } from './SceneEnvironmentBuilder';
 import { CombatAudioTriggerMonitor } from './CombatAudioTriggerMonitor';
+import { GameModelSwapCoordinator } from './GameModelSwapCoordinator';
 import { separateEntitiesXZ } from '../math/SpatialMath';
 import { PerformanceProfiler } from '../systems/PerformanceProfiler';
 import { UnifiedSettingsModal } from '../ui/UnifiedSettingsModal';
@@ -75,6 +76,7 @@ export class Game {
 
   private moonLight!: THREE.DirectionalLight;
   private moonBackdrop: THREE.Group | null = null;
+  private readonly modelSwapCoordinator: GameModelSwapCoordinator;
 
   private readonly loop = new Loop(
     (delta, elapsed) => this.update(delta, elapsed),
@@ -189,41 +191,26 @@ export class Game {
       currentPlayerSkinId: this.player.modelId,
       currentBossSkinId: this.boss.modelId,
       onConfirmSelection: async (playerSkinId: string, bossSkinId: string) => {
-        const swapPlayer = playerSkinId !== this.player.modelId;
-        const swapBoss = bossSkinId !== this.boss.modelId;
-        const loads: Promise<void>[] = [];
-        if (swapPlayer) {
-          loads.push(
-            this.player.loadModel(playerSkinId).then(() => {
-              this.player.setVfxAndAudio(this.vfx, this.audio);
-            }),
-          );
-        }
-        if (swapBoss) {
-          loads.push(
-            this.boss.loadModel(bossSkinId).then(() => {
-              this.bindBossSignals();
-            }),
-          );
-        }
-        if (loads.length > 0) {
-          await Promise.all(loads);
-          MatchPrewarmer.prewarmSwappedModels(
-            this.player,
-            this.boss,
-            this.renderer,
-            this.scene,
-            this.camera,
-            { prewarmPlayer: swapPlayer, prewarmBoss: swapBoss },
-          );
-          this.hud.syncModels(this.player.modelId, this.boss.modelId);
-          this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
-          this.characterSelectionModal.syncModels(this.player.modelId, this.boss.modelId);
-          this.publishDiagnostics();
-        }
+        await this.modelSwapCoordinator.swapModels(playerSkinId, bossSkinId);
         this.resetRun();
         this.canvas.focus();
       },
+    });
+
+    this.modelSwapCoordinator = new GameModelSwapCoordinator({
+      player: this.player,
+      boss: this.boss,
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      vfx: this.vfx,
+      audio: this.audio,
+      hud: this.hud,
+      settingsModal: this.settingsModal,
+      characterSelectionModal: this.characterSelectionModal,
+      bindBossSignals: () => this.bindBossSignals(),
+      render: () => this.render(),
+      publishDiagnostics: () => this.publishDiagnostics(),
     });
 
     const charSelectBtn = document.querySelector<HTMLButtonElement>('#character-select-btn');
@@ -305,7 +292,6 @@ export class Game {
     const screen = document.querySelector<HTMLElement>('#prewarm-loading-screen');
     const fill = document.querySelector<HTMLElement>('#prewarm-progress-fill');
     const statusText = document.querySelector<HTMLElement>('#prewarm-status-text');
-
     const setProgress = (pct: number, msg: string) => {
       if (fill) fill.style.width = `${pct}%`;
       if (statusText) statusText.textContent = msg;
@@ -313,55 +299,14 @@ export class Game {
 
     try {
       setProgress(25, 'Loading 3D Armatures, Weapon Sockets & Audio...');
-      const [, , externalPresets] = await Promise.all([
-        this.player.loadPromise,
-        this.boss.loadPromise,
-        BossMusicStorage.loadExternalPresets(),
-      ]);
-
-      if (
-        externalPresets &&
-        externalPresets.length > 0 &&
-        this.settingsManager.data.audio.selectedTrackId === BUILTIN_PROCEDURAL_ID
-      ) {
-        this.settingsManager.updateAudio({ selectedTrackId: externalPresets[0].id });
-        void this.audio.setBossMusicTrack(externalPresets[0].id);
-      }
+      await this.loadCoreAssets();
 
       setProgress(60, 'Pre-warming WebGL Shaders, Shadows & VFX Pools...');
-      MatchPrewarmer.prewarmAnimationMixers(this.player, this.boss);
-
-      if (this.player.state !== 'dead' && this.boss.state !== 'dead') {
-        this.resetRun();
-      }
-      if (this.player.flaskMesh) {
-        this.player.flaskMesh.visible = true;
-      }
-      this.boss.weapon.setPrewarmAuraVisible(true);
-      MatchPrewarmer.prewarmRendererAndShaders(this.renderer, this.scene, this.camera, this.vfx);
-      this.render();
-      this.boss.weapon.setPrewarmAuraVisible(false);
-      if (this.player.flaskMesh) {
-        this.player.flaskMesh.visible = false;
-      }
+      this.prewarmSceneAndShaders();
 
       setProgress(100, 'Trial Prepared. Entering Sanctuary...');
       await new Promise((r) => setTimeout(r, 60));
-
-      this.isReady = true;
-      this.audio.startBossMusic();
-      if (screen) {
-        screen.classList.add('fade-out');
-        setTimeout(() => screen.remove(), 250);
-      }
-
-      const params = new URLSearchParams(window.location.search);
-      const isQuickstart = params.get('quickstart') === '1';
-      if (!isQuickstart && !this.isMultiplayerDuel) {
-        this.openCharacterSelection();
-      } else {
-        this.canvas.focus();
-      }
+      this.transitionToSanctuary(screen);
     } catch (err) {
       console.warn('[Game] Preparation warning:', err);
       this.isReady = true;
@@ -369,6 +314,51 @@ export class Game {
     }
 
     this.publishDiagnostics();
+  }
+
+  private async loadCoreAssets(): Promise<void> {
+    const [, , externalPresets] = await Promise.all([
+      this.player.loadPromise,
+      this.boss.loadPromise,
+      BossMusicStorage.loadExternalPresets(),
+    ]);
+
+    if (
+      externalPresets &&
+      externalPresets.length > 0 &&
+      this.settingsManager.data.audio.selectedTrackId === BUILTIN_PROCEDURAL_ID
+    ) {
+      this.settingsManager.updateAudio({ selectedTrackId: externalPresets[0].id });
+      void this.audio.setBossMusicTrack(externalPresets[0].id);
+    }
+  }
+
+  private prewarmSceneAndShaders(): void {
+    MatchPrewarmer.prewarmAnimationMixers(this.player, this.boss);
+    if (this.player.state !== 'dead' && this.boss.state !== 'dead') {
+      this.resetRun();
+    }
+    if (this.player.flaskMesh) this.player.flaskMesh.visible = true;
+    this.boss.weapon.setPrewarmAuraVisible(true);
+    MatchPrewarmer.prewarmRendererAndShaders(this.renderer, this.scene, this.camera, this.vfx);
+    this.render();
+    this.boss.weapon.setPrewarmAuraVisible(false);
+    if (this.player.flaskMesh) this.player.flaskMesh.visible = false;
+  }
+
+  private transitionToSanctuary(screen: HTMLElement | null): void {
+    this.isReady = true;
+    this.audio.startBossMusic();
+    if (screen) {
+      screen.classList.add('fade-out');
+      setTimeout(() => screen.remove(), 250);
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('quickstart') !== '1' && !this.isMultiplayerDuel) {
+      this.openCharacterSelection();
+    } else {
+      this.canvas.focus();
+    }
   }
 
   private setupNetworkHandlers(): void {
@@ -494,39 +484,11 @@ export class Game {
   }
 
   public async setPlayerModel(modelId: string): Promise<void> {
-    await this.player.loadModel(modelId);
-    this.player.setVfxAndAudio(this.vfx, this.audio);
-    MatchPrewarmer.prewarmSwappedModels(
-      this.player,
-      this.boss,
-      this.renderer,
-      this.scene,
-      this.camera,
-      { prewarmPlayer: true, prewarmBoss: false },
-    );
-    this.hud.syncModels(this.player.modelId, this.boss.modelId);
-    this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
-    this.characterSelectionModal.syncModels(this.player.modelId, this.boss.modelId);
-    this.render();
-    this.publishDiagnostics();
+    await this.modelSwapCoordinator.swapModels(modelId, undefined, true);
   }
 
   public async setBossModel(modelId: string): Promise<void> {
-    await this.boss.loadModel(modelId);
-    this.bindBossSignals();
-    MatchPrewarmer.prewarmSwappedModels(
-      this.player,
-      this.boss,
-      this.renderer,
-      this.scene,
-      this.camera,
-      { prewarmPlayer: false, prewarmBoss: true },
-    );
-    this.hud.syncModels(this.player.modelId, this.boss.modelId);
-    this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
-    this.characterSelectionModal.syncModels(this.player.modelId, this.boss.modelId);
-    this.render();
-    this.publishDiagnostics();
+    await this.modelSwapCoordinator.swapModels(undefined, modelId, true);
   }
 
   start(): void {
@@ -676,7 +638,7 @@ export class Game {
           velX: this.player.velocity.x,
           velZ: this.player.velocity.z,
           state: this.player.state,
-          actionName: this.player.currentActionName,
+          actionName: this.player.animator.currentActionName,
           attackPhase: this.player.attackPhase,
           isInvulnerable: this.player.isInvulnerable,
           hp: this.player.hp,

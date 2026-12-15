@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SkinRegistry } from '../config/skins/SkinRegistry';
+import { StatusBarView } from '../ui/hud/StatusBarView';
 import { SettingsManager } from './SettingsManager';
 
 export interface HudModelControls {
@@ -20,14 +21,9 @@ interface PooledDamageSlot {
 }
 
 export class Hud {
-  private readonly playerHpFill: HTMLElement;
-  private readonly playerHpChip: HTMLElement;
-  private readonly playerHpText: HTMLElement;
-  private readonly playerStaminaFill: HTMLElement;
-  private readonly playerStaminaText: HTMLElement;
-
-  private readonly bossHpFill: HTMLElement;
-  private readonly bossHpChip: HTMLElement;
+  private readonly playerHpBar: StatusBarView;
+  private readonly playerStaminaBar: StatusBarView;
+  private readonly bossHpBar: StatusBarView;
   private readonly bossNameEl: HTMLElement | null;
 
   private readonly lockonReticle: HTMLElement;
@@ -38,28 +34,11 @@ export class Hud {
   private readonly potionHud: HTMLElement | null;
   private readonly potionChargesBadge: HTMLElement | null;
 
-  // Model Selection UI Elements
-  private readonly modelSelectPanel: HTMLElement | null;
-  private readonly playerModelSelect: HTMLSelectElement | null;
-  private readonly bossModelSelect: HTMLSelectElement | null;
-  private readonly modelSelectToggle: HTMLButtonElement | null;
-  private readonly modelSelectBody: HTMLElement | null;
-  private readonly modelSelectStatus: HTMLElement | null;
-
-  private playerChipHp = 100;
-  private bossChipHp = 420;
   private fpsFrames = 0;
   private fpsWindowStartMs = 0;
   private static readonly FPS_SAMPLE_WINDOW_MS = 350;
 
   // Cached DOM state to eliminate redundant 60Hz style/text mutations
-  private lastPlayerHpPct = -1;
-  private lastPlayerHpText = '';
-  private lastPlayerChipPct = -1;
-  private lastStaminaPct = -1;
-  private lastStaminaText = '';
-  private lastBossHpPct = -1;
-  private lastBossChipPct = -1;
   private lastHealCharges = -1;
   private lastLockonVisible: boolean | null = null;
   private lastReticleX = Number.NaN;
@@ -73,14 +52,27 @@ export class Hud {
   private damagePoolIndex = 0;
 
   constructor(modelControls?: HudModelControls) {
-    this.playerHpFill = this.getEl('#player-hp-fill');
-    this.playerHpChip = this.getEl('#player-hp-chip');
-    this.playerHpText = this.getEl('#player-hp-text');
-    this.playerStaminaFill = this.getEl('#player-stamina-fill');
-    this.playerStaminaText = this.getEl('#player-stamina-text');
-
-    this.bossHpFill = this.getEl('#boss-hp-fill');
-    this.bossHpChip = this.getEl('#boss-hp-chip');
+    this.playerHpBar = new StatusBarView(
+      this.getEl('#player-hp-fill'),
+      this.getEl('#player-hp-chip'),
+      this.getEl('#player-hp-text'),
+      100,
+      45.0,
+    );
+    this.playerStaminaBar = new StatusBarView(
+      this.getEl('#player-stamina-fill'),
+      null,
+      this.getEl('#player-stamina-text'),
+      100,
+      0,
+    );
+    this.bossHpBar = new StatusBarView(
+      this.getEl('#boss-hp-fill'),
+      this.getEl('#boss-hp-chip'),
+      null,
+      420,
+      60.0,
+    );
     this.bossNameEl = document.querySelector<HTMLElement>('#boss-name');
 
     this.lockonReticle = this.getEl('#lockon-reticle');
@@ -112,84 +104,20 @@ export class Hud {
       });
     }
 
-    this.modelSelectPanel = document.querySelector<HTMLElement>('#model-select-panel');
-    this.playerModelSelect = document.querySelector<HTMLSelectElement>('#player-model-select');
-    this.bossModelSelect = document.querySelector<HTMLSelectElement>('#boss-model-select');
-    this.modelSelectToggle = document.querySelector<HTMLButtonElement>('#model-select-toggle');
-    this.modelSelectBody = document.querySelector<HTMLElement>('#model-select-body');
-    this.modelSelectStatus = document.querySelector<HTMLElement>('#model-select-status');
-
-    if (this.modelSelectToggle && this.modelSelectBody) {
-      this.modelSelectToggle.addEventListener('click', () => {
-        const isCollapsed = this.modelSelectBody!.classList.toggle('collapsed');
-        this.modelSelectToggle!.textContent = isCollapsed ? 'Show' : 'Hide';
-        this.modelSelectToggle!.setAttribute('aria-expanded', String(!isCollapsed));
-      });
-    }
-
     if (modelControls) {
-      if (this.playerModelSelect) {
-        this.playerModelSelect.innerHTML = '';
-        for (const m of modelControls.playerModels) {
-          const opt = document.createElement('option');
-          opt.value = m.id;
-          opt.textContent = m.name;
-          if (m.id === modelControls.currentPlayerModel) opt.selected = true;
-          this.playerModelSelect.appendChild(opt);
-        }
-        this.playerModelSelect.addEventListener('change', () => {
-          if (this.playerModelSelect) {
-            modelControls.onPlayerModelChange(this.playerModelSelect.value);
-          }
-        });
-      }
-
-      if (this.bossModelSelect) {
-        this.bossModelSelect.innerHTML = '';
-        for (const m of modelControls.bossModels) {
-          const opt = document.createElement('option');
-          opt.value = m.id;
-          opt.textContent = m.name;
-          if (m.id === modelControls.currentBossModel) opt.selected = true;
-          this.bossModelSelect.appendChild(opt);
-        }
-        this.bossModelSelect.addEventListener('change', () => {
-          if (this.bossModelSelect) {
-            modelControls.onBossModelChange(this.bossModelSelect.value);
-          }
-        });
-      }
-
       this.syncModels(modelControls.currentPlayerModel, modelControls.currentBossModel);
     }
   }
 
-  public syncModels(playerModelId: string, bossModelId: string): void {
-    if (this.playerModelSelect && this.playerModelSelect.value !== playerModelId) {
-      this.playerModelSelect.value = playerModelId;
-    }
-    if (this.bossModelSelect && this.bossModelSelect.value !== bossModelId) {
-      this.bossModelSelect.value = bossModelId;
-    }
+  public syncModels(_playerModelId: string, bossModelId: string): void {
     const bossSkin = SkinRegistry.resolveSkin('boss', bossModelId);
     if (this.bossNameEl && bossSkin) {
       this.bossNameEl.textContent = bossSkin.name.toUpperCase();
     }
-    if (this.modelSelectStatus) {
-      const pName = this.playerModelSelect?.selectedOptions[0]?.text || playerModelId;
-      const bName = this.bossModelSelect?.selectedOptions[0]?.text || bossModelId;
-      this.modelSelectStatus.textContent = `Active: ${pName} vs ${bName}`;
-    }
   }
 
-  public setSelectionHidden(hidden: boolean): void {
-    if (this.modelSelectPanel) {
-      if (hidden) {
-        this.modelSelectPanel.classList.add('hidden');
-      } else {
-        this.modelSelectPanel.classList.remove('hidden');
-      }
-    }
+  public setSelectionHidden(_hidden: boolean): void {
+    // Legacy inline model panel removed; character selection uses CharacterSelectionModal
   }
 
   public update(
@@ -207,62 +135,11 @@ export class Hud {
     healCharges = 2,
     maxHealCharges = 2,
   ): void {
-    // Potion HUD
     this.updateHealCharges(healCharges, maxHealCharges);
 
-    // 1. Player HP (dirty-checked DOM writes)
-    const hpPct = Math.round(Math.max(0, Math.min(100, (playerHp / playerMaxHp) * 100)) * 10) / 10;
-    if (hpPct !== this.lastPlayerHpPct) {
-      this.lastPlayerHpPct = hpPct;
-      this.playerHpFill.style.width = `${hpPct}%`;
-    }
-    const hpText = `${Math.ceil(playerHp)} / ${playerMaxHp}`;
-    if (hpText !== this.lastPlayerHpText) {
-      this.lastPlayerHpText = hpText;
-      this.playerHpText.textContent = hpText;
-    }
-
-    // Slow lag on damage chip
-    if (this.playerChipHp > playerHp) {
-      this.playerChipHp = Math.max(playerHp, this.playerChipHp - delta * 45.0);
-    } else {
-      this.playerChipHp = playerHp;
-    }
-    const chipPct = Math.round(Math.max(0, Math.min(100, (this.playerChipHp / playerMaxHp) * 100)) * 10) / 10;
-    if (chipPct !== this.lastPlayerChipPct) {
-      this.lastPlayerChipPct = chipPct;
-      this.playerHpChip.style.width = `${chipPct}%`;
-    }
-
-    // 2. Player Stamina (dirty-checked DOM writes)
-    const staminaPct = Math.round(Math.max(0, Math.min(100, (playerStamina / playerMaxStamina) * 100)) * 10) / 10;
-    if (staminaPct !== this.lastStaminaPct) {
-      this.lastStaminaPct = staminaPct;
-      this.playerStaminaFill.style.width = `${staminaPct}%`;
-    }
-    const staminaText = `${Math.ceil(playerStamina)} / ${playerMaxStamina}`;
-    if (staminaText !== this.lastStaminaText) {
-      this.lastStaminaText = staminaText;
-      this.playerStaminaText.textContent = staminaText;
-    }
-
-    // 3. Boss HP (dirty-checked DOM writes)
-    const bossPct = Math.round(Math.max(0, Math.min(100, (bossHp / bossMaxHp) * 100)) * 10) / 10;
-    if (bossPct !== this.lastBossHpPct) {
-      this.lastBossHpPct = bossPct;
-      this.bossHpFill.style.width = `${bossPct}%`;
-    }
-
-    if (this.bossChipHp > bossHp) {
-      this.bossChipHp = Math.max(bossHp, this.bossChipHp - delta * 60.0);
-    } else {
-      this.bossChipHp = bossHp;
-    }
-    const bossChipPct = Math.round(Math.max(0, Math.min(100, (this.bossChipHp / bossMaxHp) * 100)) * 10) / 10;
-    if (bossChipPct !== this.lastBossChipPct) {
-      this.lastBossChipPct = bossChipPct;
-      this.bossHpChip.style.width = `${bossChipPct}%`;
-    }
+    this.playerHpBar.update(playerHp, playerMaxHp, delta);
+    this.playerStaminaBar.update(playerStamina, playerMaxStamina, delta);
+    this.bossHpBar.update(bossHp, bossMaxHp, delta);
 
     // 4. Lock-On Reticle (GPU-composited translate3d, dirty-checked)
     const showReticle = Boolean(isLockedOn && reticleScreenPos);
@@ -365,13 +242,6 @@ export class Hud {
     this.lastLockonVisible = false;
     this.lastReticleX = Number.NaN;
     this.lastReticleY = Number.NaN;
-    this.lastPlayerHpPct = -1;
-    this.lastPlayerHpText = '';
-    this.lastPlayerChipPct = -1;
-    this.lastStaminaPct = -1;
-    this.lastStaminaText = '';
-    this.lastBossHpPct = -1;
-    this.lastBossChipPct = -1;
     this.lastHealCharges = -1;
     this.deathOverlay.classList.add('hidden');
     this.victoryOverlay.classList.add('hidden');

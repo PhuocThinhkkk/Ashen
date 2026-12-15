@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { KinematicCombatController } from '../../../combat/KinematicCombatController';
 import type { BossDodgeDirection } from '../../../config/boss/actions/types';
-import { splitClipByBodyPart } from '../../../utils/AnimationSplitter';
+import { configureAction, getOrSplitClip } from '../../../utils/AnimationActionUtils';
 import { ModelLoader } from '../../../utils/ModelLoader';
 import { BossLifecycleState } from '../combat/BossCombatState';
 import type { BossLocomotionAnimator } from './BossLocomotionAnimator';
@@ -12,6 +12,9 @@ const DODGE_DIRECTIONS: ReadonlyArray<{ dir: BossDodgeDirection; clipName: strin
   { dir: 'left', clipName: 'dodge_left' },
   { dir: 'right', clipName: 'dodge_right' },
 ];
+
+const UP_AXIS = new THREE.Vector3(0, 1, 0);
+const FWD_AXIS = new THREE.Vector3(0, 0, 1);
 
 /**
  * Controls Malakhor's split directional reposition jumps: lower-body dodge clips,
@@ -32,41 +35,59 @@ export class BossRepositionLayerController {
     idleClip: THREE.AnimationClip | undefined,
     idleSplitUpper: THREE.AnimationClip | undefined,
   ): void {
-    this.dodgeLowerActions.clear();
-    this.activeDodgeLowerAction = null;
-    this.activeDodgeDirection = null;
-    this.repositionUpperGuardAction = null;
+    this.clearBindings();
+    this.repositionUpperGuardAction = this.createUpperGuardAction(
+      mixer,
+      modelScene,
+      rawClips,
+      idleClip,
+      idleSplitUpper,
+    );
+    this.bindDirectionalDodgeClips(mixer, rawClips, splitClips);
+  }
 
-    if (idleClip && idleSplitUpper) {
-      const sampleDodgeClip =
-        ModelLoader.findClip(rawClips, 'dodge_back') || ModelLoader.findClip(rawClips, 'dodge_front');
-      const repoUpperClip = this.bakeRepositionUpperGuard(
-        idleClip,
-        idleSplitUpper,
-        sampleDodgeClip ?? undefined,
-        modelScene,
-      );
-      this.repositionUpperGuardAction = mixer.clipAction(repoUpperClip);
-      this.repositionUpperGuardAction.enabled = true;
-      this.repositionUpperGuardAction.setLoop(THREE.LoopRepeat, Infinity);
-      this.repositionUpperGuardAction.clampWhenFinished = false;
-      this.repositionUpperGuardAction.setEffectiveWeight(0.0);
-      this.repositionUpperGuardAction.play();
-    }
+  private createUpperGuardAction(
+    mixer: THREE.AnimationMixer,
+    modelScene: THREE.Group | null,
+    rawClips: THREE.AnimationClip[],
+    idleClip: THREE.AnimationClip | undefined,
+    idleSplitUpper: THREE.AnimationClip | undefined,
+  ): THREE.AnimationAction | null {
+    if (!idleClip || !idleSplitUpper) return null;
+    const sampleDodgeClip =
+      ModelLoader.findClip(rawClips, 'dodge_back') || ModelLoader.findClip(rawClips, 'dodge_front');
+    const repoUpperClip = this.bakeRepositionUpperGuard(
+      idleClip,
+      idleSplitUpper,
+      sampleDodgeClip ?? undefined,
+      modelScene,
+    );
+    return configureAction(mixer.clipAction(repoUpperClip), {
+      enabled: true,
+      loop: THREE.LoopRepeat,
+      clampWhenFinished: false,
+      weight: 0.0,
+      play: true,
+    });
+  }
 
+  private bindDirectionalDodgeClips(
+    mixer: THREE.AnimationMixer,
+    rawClips: THREE.AnimationClip[],
+    splitClips: Map<string, { upper: THREE.AnimationClip; lower: THREE.AnimationClip }>,
+  ): void {
     for (let i = 0; i < DODGE_DIRECTIONS.length; i++) {
       const { dir, clipName } = DODGE_DIRECTIONS[i];
       const dodgeClip = ModelLoader.findClip(rawClips, clipName);
-      if (dodgeClip) {
-        const split = splitClips.get(dodgeClip.name) || splitClipByBodyPart(dodgeClip);
-        splitClips.set(dodgeClip.name, split);
-        const lowerAction = mixer.clipAction(split.lower);
-        lowerAction.enabled = false;
-        lowerAction.setLoop(THREE.LoopOnce, 1);
-        lowerAction.clampWhenFinished = true;
-        lowerAction.setEffectiveWeight(0.0);
-        this.dodgeLowerActions.set(dir, lowerAction);
-      }
+      if (!dodgeClip) continue;
+      const split = getOrSplitClip(dodgeClip, splitClips);
+      const lowerAction = configureAction(mixer.clipAction(split.lower), {
+        enabled: false,
+        loop: THREE.LoopOnce,
+        clampWhenFinished: true,
+        weight: 0.0,
+      });
+      this.dodgeLowerActions.set(dir, lowerAction);
     }
   }
 
@@ -78,52 +99,15 @@ export class BossRepositionLayerController {
   ): THREE.AnimationClip {
     const repoUpperClip = idleSplitUpper.clone();
     repoUpperClip.name = `${idleClip.name}__reposition_upper`;
-    const findQuatTrack = (clip: THREE.AnimationClip, boneSuffix: string) =>
-      clip.tracks.find(
-        (t): t is THREE.QuaternionKeyframeTrack =>
-          t instanceof THREE.QuaternionKeyframeTrack && t.name.toLowerCase().endsWith(boneSuffix),
-      );
 
     const idleHipsTrack = findQuatTrack(idleClip, 'hips.quaternion');
     const dodgeHipsTrack = sampleDodgeClip ? findQuatTrack(sampleDodgeClip, 'hips.quaternion') : undefined;
     const spineTrack = findQuatTrack(repoUpperClip, 'spine.quaternion');
 
     if (idleHipsTrack && dodgeHipsTrack && spineTrack) {
-      const qIdleHips = new THREE.Quaternion(
-        idleHipsTrack.values[0],
-        idleHipsTrack.values[1],
-        idleHipsTrack.values[2],
-        idleHipsTrack.values[3],
-      ).normalize();
-      const qDodgeHips = new THREE.Quaternion(
-        dodgeHipsTrack.values[0],
-        dodgeHipsTrack.values[1],
-        dodgeHipsTrack.values[2],
-        dodgeHipsTrack.values[3],
-      ).normalize();
-      const armObj =
-        modelScene?.getObjectByName('Armature') ||
-        modelScene?.getObjectByName('GLTF_created_0') ||
-        modelScene?.children.find((c) => c.children.some((ch) => (ch as THREE.Bone).isBone));
-      const qArm = armObj ? armObj.quaternion.clone() : new THREE.Quaternion();
-      const wIdle = qArm.clone().multiply(qIdleHips);
-      const wDodge = qArm.clone().multiply(qDodgeHips);
-      const fIdle = new THREE.Vector3(0, 0, 1).applyQuaternion(wIdle);
-      const fDodge = new THREE.Vector3(0, 0, 1).applyQuaternion(wDodge);
-      const yawDelta = Math.atan2(fIdle.x, fIdle.z) - Math.atan2(fDodge.x, fDodge.z);
-      const qYawModel = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawDelta);
-      const qComp = wDodge.clone().invert().multiply(qYawModel).multiply(wDodge);
-      const vals = spineTrack.values;
-      const qTmp = new THREE.Quaternion();
-      for (let i = 0; i < vals.length; i += 4) {
-        qTmp.set(vals[i], vals[i + 1], vals[i + 2], vals[i + 3]).premultiply(qComp).normalize();
-        vals[i] = qTmp.x;
-        vals[i + 1] = qTmp.y;
-        vals[i + 2] = qTmp.z;
-        vals[i + 3] = qTmp.w;
-      }
+      const qComp = computeHipYawCompensation(idleHipsTrack, dodgeHipsTrack, modelScene);
+      premultiplyQuaternionTrack(spineTrack, qComp);
     }
-
     return repoUpperClip;
   }
 
@@ -135,8 +119,10 @@ export class BossRepositionLayerController {
   }
 
   public advanceWeights(loco: BossLocomotionAnimator): void {
+    const isStopped = loco.repositionCrossfadeWeight <= 0.001 && !loco.isRepositionActive;
+
     if (this.activeDodgeLowerAction) {
-      if (loco.repositionCrossfadeWeight <= 0.001 && !loco.isRepositionActive) {
+      if (isStopped) {
         this.activeDodgeLowerAction.setEffectiveWeight(0);
         this.activeDodgeLowerAction.stop();
         this.activeDodgeLowerAction = null;
@@ -147,7 +133,7 @@ export class BossRepositionLayerController {
     }
 
     if (this.repositionUpperGuardAction) {
-      if (loco.repositionCrossfadeWeight <= 0.001 && !loco.isRepositionActive) {
+      if (isStopped) {
         this.repositionUpperGuardAction.setEffectiveWeight(0);
         if (this.repositionUpperGuardAction.isRunning()) {
           this.repositionUpperGuardAction.stop();
@@ -176,16 +162,10 @@ export class BossRepositionLayerController {
   }
 
   public tryApplyFailSafe(): boolean {
-    if (this.activeDodgeLowerAction && this.repositionUpperGuardAction) {
-      this.activeDodgeLowerAction.enabled = true;
-      this.activeDodgeLowerAction.setEffectiveWeight(1.0);
-      this.activeDodgeLowerAction.play();
-      this.repositionUpperGuardAction.enabled = true;
-      this.repositionUpperGuardAction.setEffectiveWeight(1.0);
-      this.repositionUpperGuardAction.play();
-      return true;
-    }
-    return false;
+    if (!this.activeDodgeLowerAction || !this.repositionUpperGuardAction) return false;
+    configureAction(this.activeDodgeLowerAction, { enabled: true, weight: 1.0, play: true });
+    configureAction(this.repositionUpperGuardAction, { enabled: true, weight: 1.0, play: true });
+    return true;
   }
 
   public updateAirborneTimeScale(
@@ -224,9 +204,34 @@ export class BossRepositionLayerController {
     fadeDuration: number,
   ): { lowerAction: THREE.AnimationAction | null; duration: number } {
     const lowerAction = this.dodgeLowerActions.get(dir) ?? null;
-    const clipName = `dodge_${dir}`;
-
     this.repositionBaseTimeScale = timeScale;
+
+    this.stopInactiveDodgeActions(loco, hadPrevAttack, dir, lowerAction);
+    this.activateUpperGuard(loco.repositionCrossfadeWeight);
+
+    const duration = this.startLowerDodgeAction(
+      loco,
+      kinematicController,
+      lowerAction,
+      `dodge_${dir}`,
+      worldMoveDir,
+      distanceMeters,
+      heightMeters,
+      timeScale,
+      fadeDuration,
+    );
+
+    this.activeDodgeLowerAction = lowerAction;
+    this.activeDodgeDirection = dir;
+    return { lowerAction, duration };
+  }
+
+  private stopInactiveDodgeActions(
+    loco: BossLocomotionAnimator,
+    hadPrevAttack: boolean,
+    activeDir: BossDodgeDirection,
+    lowerAction: THREE.AnimationAction | null,
+  ): void {
     if (
       !hadPrevAttack &&
       loco.repositionCrossfadeWeight > 0.01 &&
@@ -239,54 +244,68 @@ export class BossRepositionLayerController {
     }
 
     for (const [key, action] of this.dodgeLowerActions.entries()) {
-      if (key !== dir) {
+      if (key !== activeDir) {
         action.stop();
         action.setEffectiveWeight(0);
       }
     }
+  }
 
-    if (this.repositionUpperGuardAction) {
-      this.repositionUpperGuardAction.enabled = true;
-      this.repositionUpperGuardAction.paused = false;
-      this.repositionUpperGuardAction.setLoop(THREE.LoopRepeat, Infinity);
-      this.repositionUpperGuardAction.setEffectiveTimeScale(1.0);
-      if (!this.repositionUpperGuardAction.isRunning()) {
-        this.repositionUpperGuardAction.play();
-      }
-      this.repositionUpperGuardAction.setEffectiveWeight(loco.repositionCrossfadeWeight);
-    }
+  private activateUpperGuard(weight: number): void {
+    if (!this.repositionUpperGuardAction) return;
+    configureAction(this.repositionUpperGuardAction, {
+      enabled: true,
+      paused: false,
+      loop: THREE.LoopRepeat,
+      timeScale: 1.0,
+      weight,
+      play: true,
+    });
+  }
 
-    let duration = 1.25;
-    if (lowerAction) {
-      lowerAction.stop();
-      lowerAction.reset();
-      lowerAction.enabled = true;
-      lowerAction.paused = false;
-      lowerAction.setLoop(THREE.LoopOnce, 1);
-      lowerAction.clampWhenFinished = true;
-      lowerAction.setEffectiveTimeScale(timeScale);
-      lowerAction.setEffectiveWeight(loco.repositionCrossfadeWeight);
-      lowerAction.play();
-      const rawDur = lowerAction.getClip().duration || 0.55;
-      duration = rawDur / Math.max(0.25, timeScale * 0.65);
-      if (kinematicController) {
-        kinematicController.playAction(clipName, lowerAction, {
-          fadeDuration,
-          loop: THREE.LoopOnce,
-          clampWhenFinished: true,
-          timeScale,
-          skipMixerFade: true,
-        });
-        kinematicController.setDodgeMotion(worldMoveDir, distanceMeters, heightMeters);
-      }
-    } else {
+  private startLowerDodgeAction(
+    loco: BossLocomotionAnimator,
+    kinematicController: KinematicCombatController | null,
+    lowerAction: THREE.AnimationAction | null,
+    clipName: string,
+    worldMoveDir: THREE.Vector3,
+    distanceMeters: number,
+    heightMeters: number,
+    timeScale: number,
+    fadeDuration: number,
+  ): number {
+    if (!lowerAction) {
       loco.isRepositionActive = false;
       loco.isLocomotionActive = true;
+      return 1.25;
     }
 
-    this.activeDodgeLowerAction = lowerAction;
-    this.activeDodgeDirection = dir;
-    return { lowerAction, duration };
+    configureAction(lowerAction, {
+      stopFirst: true,
+      reset: true,
+      enabled: true,
+      paused: false,
+      loop: THREE.LoopOnce,
+      clampWhenFinished: true,
+      timeScale,
+      weight: loco.repositionCrossfadeWeight,
+      play: true,
+    });
+
+    const rawDur = lowerAction.getClip().duration || 0.55;
+    const duration = rawDur / Math.max(0.25, timeScale * 0.65);
+
+    if (kinematicController) {
+      kinematicController.playAction(clipName, lowerAction, {
+        fadeDuration,
+        loop: THREE.LoopOnce,
+        clampWhenFinished: true,
+        timeScale,
+        skipMixerFade: true,
+      });
+      kinematicController.setDodgeMotion(worldMoveDir, distanceMeters, heightMeters);
+    }
+    return duration;
   }
 
   public isFinished(): boolean {
@@ -299,9 +318,7 @@ export class BossRepositionLayerController {
     this.activeDodgeLowerAction = null;
     this.activeDodgeDirection = null;
     for (const action of this.dodgeLowerActions.values()) {
-      action.stop();
-      action.reset();
-      action.setEffectiveWeight(0);
+      configureAction(action, { stopFirst: true, reset: true, weight: 0 });
     }
     this.repositionUpperGuardAction?.stop();
     this.repositionUpperGuardAction?.setEffectiveWeight(0);
@@ -313,5 +330,63 @@ export class BossRepositionLayerController {
       action.stop();
     }
     this.clearBindings();
+  }
+}
+
+function findQuatTrack(
+  clip: THREE.AnimationClip,
+  boneSuffix: string,
+): THREE.QuaternionKeyframeTrack | undefined {
+  return clip.tracks.find(
+    (t): t is THREE.QuaternionKeyframeTrack =>
+      t instanceof THREE.QuaternionKeyframeTrack && t.name.toLowerCase().endsWith(boneSuffix),
+  );
+}
+
+function computeHipYawCompensation(
+  idleHipsTrack: THREE.QuaternionKeyframeTrack,
+  dodgeHipsTrack: THREE.QuaternionKeyframeTrack,
+  modelScene: THREE.Group | null,
+): THREE.Quaternion {
+  const qIdleHips = new THREE.Quaternion(
+    idleHipsTrack.values[0],
+    idleHipsTrack.values[1],
+    idleHipsTrack.values[2],
+    idleHipsTrack.values[3],
+  ).normalize();
+  const qDodgeHips = new THREE.Quaternion(
+    dodgeHipsTrack.values[0],
+    dodgeHipsTrack.values[1],
+    dodgeHipsTrack.values[2],
+    dodgeHipsTrack.values[3],
+  ).normalize();
+
+  const armObj =
+    modelScene?.getObjectByName('Armature') ||
+    modelScene?.getObjectByName('GLTF_created_0') ||
+    modelScene?.children.find((c) => c.children.some((ch) => (ch as THREE.Bone).isBone));
+  const qArm = armObj ? armObj.quaternion : new THREE.Quaternion();
+  const wIdle = qArm.clone().multiply(qIdleHips);
+  const wDodge = qArm.clone().multiply(qDodgeHips);
+
+  const fIdle = FWD_AXIS.clone().applyQuaternion(wIdle);
+  const fDodge = FWD_AXIS.clone().applyQuaternion(wDodge);
+  const yawDelta = Math.atan2(fIdle.x, fIdle.z) - Math.atan2(fDodge.x, fDodge.z);
+  const qYawModel = new THREE.Quaternion().setFromAxisAngle(UP_AXIS, yawDelta);
+  return wDodge.clone().invert().multiply(qYawModel).multiply(wDodge);
+}
+
+function premultiplyQuaternionTrack(
+  track: THREE.QuaternionKeyframeTrack,
+  qComp: THREE.Quaternion,
+): void {
+  const vals = track.values;
+  const qTmp = new THREE.Quaternion();
+  for (let i = 0; i < vals.length; i += 4) {
+    qTmp.set(vals[i], vals[i + 1], vals[i + 2], vals[i + 3]).premultiply(qComp).normalize();
+    vals[i] = qTmp.x;
+    vals[i + 1] = qTmp.y;
+    vals[i + 2] = qTmp.z;
+    vals[i + 3] = qTmp.w;
   }
 }

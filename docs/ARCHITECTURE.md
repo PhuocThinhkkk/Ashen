@@ -93,6 +93,25 @@ src/
         ├── PlayerStaggerAction.ts         # Damage intake, hit stagger velocity damping, knockback, death transition
         ├── PlayerJumpAction.ts            # Jump impulse, gravity integration, landing dust/audio, mid-air attack lunge
         └── PlayerLocomotionAction.ts      # Walk, sprint, 4-way lock-on strafe, 180° pivot inertia, run-stop slide
+
+Phase 1 Compose-Method additions:
+- `src/utils/AnimationActionUtils.ts`: shared `configureAction`, `getOrSplitClip`, `stopActionsExcept`, `startCrossfadedAction` used across Boss & Player layer animators.
+- `src/config/cloth/clothProfiles.config.ts`: frozen `GARMENT_PROFILES` & `GARMENT_PRIORITY_RANK` Flyweights for `CloakTrackController` (single-pass landmark discovery + zero-alloc Verlet steps).
+- `src/entities/boss/ai/BossStrafeController.ts` & `BossApproachController.ts`: extracted `STRAFE_INSPECT` & `APPROACH` steering from `BossAI.ts`; removed forwarding animation/locomotion/weapon shims from `BossCharacter.ts` and `PlayerCharacter.ts`.
+
+Phase 2 VFX & World additions:
+- `src/vfx/QuarksPoolUtils.ts`, `src/config/vfx/vfxStyles.config.ts`, `src/vfx/FootDustVFX.ts`, `src/utils/ProceduralTextureUtils.ts`: shared `three.quarks` pool helpers, frozen slash-arc style table (`resolveSlashArcStyle`), zero-alloc `VFXSystem.getActiveCounts()` & `GroundSlamVFX.triggerGroundSlam()`, idle `EstusHealVFX` point-light culling, and shared 2D simplex noise GLSL + cached attributes in `SlashArcRibbon.ts`.
+- `src/world/ArenaEnvironmentLoader.ts`: extracted the 5 gothic arena GLB loaders and shared hoisted ember materials out of `Arena.ts`; data-driven `ENV_LIGHT_CARDS` in `DarkEnvironment.ts`.
+
+Phase 3 Audio additions:
+- `src/audio/AudioEngineContext.ts`, `src/audio/SfxBufferBank.ts`: single-source gesture unlock, GainNode bus routing, and single in-flight SFX load guard (fixing pre-context fetch & double-load races); shared per-context white-noise `AudioBuffer` in `audioSynthUtils.ts` and consolidated synth recipes in `SfxGenerators`.
+- `src/audio/BossMusicVoice.ts`, `src/audio/BossMusicPresetLoader.ts`: unified buffer/stream playback voice & preset loader for `BossMusicController.ts`.
+
+Phase 4 & 5 Orchestration, UI, Kinematics & Harness additions:
+- `src/game/GameModelSwapCoordinator.ts`: unified model swap/prewarm/UI-sync coordinator for `Game.ts`; split `prepareMatch()` into `loadCoreAssets`, `prewarmSceneAndShaders`, and `transitionToSanctuary`.
+- `src/ui/hud/StatusBarView.ts`, `src/ui/icons.ts`, `src/ui/settings/tabRegistry.ts`: dirty-checked status bar meters, shared SVG icons, data-driven settings tab registry, and scroll-preserving `CharacterSelectionModal`.
+- `src/combat/kinematics/` (`types.ts`, `dodge.kinematic.ts`, `attacks.kinematic.ts`, `locomotion.kinematic.ts`): modular kinematic tables with O(1) `Map` lookup in `KinematicData.ts`.
+- `src/asset-test/HarnessSceneSetup.ts`: extracted stage/lighting setup from `asset-test.ts`, removed global DOM prototype monkey-patches and dead files (`WaveformCanvasRenderer.ts`, `ModelRigLoader.ts`), and made `CombatDuelStage.update()` zero-allocation with frame-driven combo chaining.
 ```
 
 ---

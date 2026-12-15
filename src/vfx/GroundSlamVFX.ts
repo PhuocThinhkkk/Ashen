@@ -24,6 +24,7 @@ import {
 import { SettingsManager } from '../systems/SettingsManager';
 import { VFXTextureFactory } from './VFXTextureFactory';
 import { GroundDecalPool } from './groundSlam/GroundDecalPool';
+import { disposeParticlePool } from './QuarksPoolUtils';
 
 export class GroundSlamVFX {
   private scene: THREE.Scene;
@@ -44,6 +45,7 @@ export class GroundSlamVFX {
   private readonly debrisPoolSize = 4;
   private debrisGeometry: THREE.BufferGeometry;
   private debrisMaterial: THREE.MeshBasicMaterial;
+  private readonly impactScratch = new THREE.Vector3();
 
   // 4. Grounded Shockwave Pool (three.quarks RenderMode.HorizontalBillBoard)
   private shockwavePool: ParticleSystem[] = [];
@@ -303,7 +305,9 @@ export class GroundSlamVFX {
     _customGroundMesh?: THREE.Mesh,
   ): void {
     const vfxSettings = SettingsManager.getInstance().data.vfx;
-    const ip = impactPoint instanceof THREE.Vector3 ? impactPoint : new THREE.Vector3(impactPoint.x, impactPoint.y, impactPoint.z);
+    const ip = impactPoint instanceof THREE.Vector3
+      ? impactPoint
+      : this.impactScratch.set(impactPoint.x, impactPoint.y, impactPoint.z);
 
     // 1. Ground Decal from Pre-allocated Pool (Zero runtime allocations)
     if (vfxSettings.groundDecals) {
@@ -350,25 +354,11 @@ export class GroundSlamVFX {
   public dispose(): void {
     this.decalPool.dispose();
 
-    for (const ps of this.dustPool) {
-      this.batchRenderer.deleteSystem(ps);
-      if (ps.emitter.parent) ps.emitter.parent.remove(ps.emitter);
-    }
-    this.dustPool = [];
-
-    for (const ps of this.debrisPool) {
-      this.batchRenderer.deleteSystem(ps);
-      if (ps.emitter.parent) ps.emitter.parent.remove(ps.emitter);
-    }
-    this.debrisPool = [];
+    disposeParticlePool(this.batchRenderer, this.dustPool);
+    disposeParticlePool(this.batchRenderer, this.debrisPool);
     this.debrisGeometry.dispose();
     this.debrisMaterial.dispose();
-
-    for (const ps of this.shockwavePool) {
-      this.batchRenderer.deleteSystem(ps);
-      if (ps.emitter.parent) ps.emitter.parent.remove(ps.emitter);
-    }
-    this.shockwavePool = [];
+    disposeParticlePool(this.batchRenderer, this.shockwavePool);
 
     this.dustMaterial.dispose();
     this.shockwaveMaterial.dispose();

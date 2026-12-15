@@ -6,24 +6,17 @@ import { selectCloseRangeOpener } from '../../config/boss/bossOpenerWeights.conf
 import { BOSS_REPOSITION_DODGE_CONFIG } from '../../config/boss/actions';
 import type { BossCharacter, BossDodgeDirection } from '../BossCharacter';
 import { BossArenaNavHelper, type SmartJumpDirectionResult } from './ai/BossArenaNavHelper';
+import { BossApproachController } from './ai/BossApproachController';
+import { BossStrafeController } from './ai/BossStrafeController';
 import { BossActionRunner } from './actions/BossActionRunner';
 import { FULL_BODY_EXEMPT_CLIPS, type BossActionHost } from './actions/IBossAction';
 import {
-  forwardFromYawXZ,
-  rightFromYawXZ,
   wrapAngleRad,
   yawToTargetXZ,
 } from '../../math/SpatialMath';
 
 export { FULL_BODY_EXEMPT_CLIPS };
-
-// Module-level reusable scratch vectors for zero-allocation hot-loop kinematics & AI steering
-const _vFwd = new THREE.Vector3();
-const _vRight = new THREE.Vector3();
-const _vStrafe = new THREE.Vector3();
-const _vMoveStep = new THREE.Vector3();
-const _vRayOrigin = new THREE.Vector3();
-const _vFuturePos = new THREE.Vector3();
+export type { BossSubgoal as AISubgoal };
 
 /**
  * ============================================================================
@@ -138,14 +131,14 @@ export class BossAI implements BossActionHost {
   public recentHitTimestamps: number[];
   public flankExposureTimer: number;
   private elapsedClock: number;
-  private hasPerformedAttackSinceJump: boolean;
+  public hasPerformedAttackSinceJump: boolean;
 
-  private readonly raycaster: THREE.Raycaster;
   public readonly preferredOrbitRadius: number;
   public readonly maxTurnRate: number;
   public adaptJumpDistanceToTarget: boolean;
-  private isRadialClosing: boolean;
-  private isRadialBacking: boolean;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly strafeController = new BossStrafeController();
+  private readonly approachController = new BossApproachController();
 
   // Pre-allocated State+Strategy action runner (shared with BossCharacter when present)
   public readonly actionRunner: BossActionRunner;
@@ -162,12 +155,9 @@ export class BossAI implements BossActionHost {
     this.elapsedClock = 0;
     this.hasPerformedAttackSinceJump = true;
 
-    this.raycaster = new THREE.Raycaster();
     this.preferredOrbitRadius = BOSS_CONFIG.preferredOrbitRadius;
     this.maxTurnRate = THREE.MathUtils.degToRad(BOSS_CONFIG.turnRateDegreesPerSec);
     this.adaptJumpDistanceToTarget = true;
-    this.isRadialClosing = false;
-    this.isRadialBacking = false;
 
     const existingRunner = (boss as { actionRunner?: BossActionRunner }).actionRunner;
     this.actionRunner = existingRunner ?? new BossActionRunner(FULL_BODY_EXEMPT_CLIPS);
@@ -213,8 +203,7 @@ export class BossAI implements BossActionHost {
     this.flankExposureTimer = 0;
     this.elapsedClock = 0;
     this.hasPerformedAttackSinceJump = true;
-    this.isRadialClosing = false;
-    this.isRadialBacking = false;
+    this.strafeController.reset();
     this.actionRunner.reset(this);
   }
 
@@ -564,253 +553,12 @@ export class BossAI implements BossActionHost {
       }
 
       case 'STRAFE_INSPECT': {
-        activeSubgoal.timer = (activeSubgoal.timer ?? 0) + dt;
-        b.state = 'idle';
-
-        const dist = b.distanceTo(player.position);
-
-        // If player attacks into back/flank or circles persistently behind -> smart reactive evade jump
-        if (
-          this.canTriggerRepositionJump() &&
-          dist <= 5.5 &&
-          ((!this.isFacingTarget(player.position, 1.15) && player.isAttacking) ||
-            this.flankExposureTimer >= BOSS_CONFIG.repositionFlankDelay)
-        ) {
-          this.triggerRepositionJump(player.position, arena, arenaRadius, 'escape_flank');
-          return;
-        }
-
-        // If player pushes in close during strafe (< 3.2m), respond with swift counter or Phase 2 spin
-        if (dist <= 3.2 && activeSubgoal.timer >= 0.5) {
-          if (this.isFacingTarget(player.position, 0.42)) {
-            this.goalStack.pop();
-            const opener = selectCloseRangeOpener(b.isPhase2, 'strafe');
-            const followup = b.isPhase2 ? BOSS_ATTACKS.spin360 : BOSS_ATTACKS.downward;
-            this.queueCombo(opener, followup);
-            return;
-          } else if (b.isPhase2) {
-            this.goalStack.pop();
-            this.startAttack(BOSS_ATTACKS.spin360);
-            return;
-          }
-          // Otherwise keep strafing/turning to face player before committing to a swing
-        }
-
-        // If player is behind boss (> ~40 deg off-axis), pivot on stepping legs and backstep if nose-to-nose
-        if (!this.isFacingTarget(player.position, 0.70)) {
-          b.faceTarget(player.position, this.maxTurnRate, dt, false);
-          if (dist < BOSS_CONFIG.minCombatSpacing) {
-            forwardFromYawXZ(b.group.rotation.y, _vFwd);
-            const backSpeed = (b.isPhase2 ? BOSS_CONFIG.strafeSpeedPhase2 : BOSS_CONFIG.strafeSpeedPhase1) * 0.75;
-            b.group.position.addScaledVector(_vFwd, -backSpeed * dt);
-            b.updateLocomotionWeights(dt, 0, -0.8);
-          } else {
-            b.updateLocomotionWeights(dt, 0, 0);
-          }
-          break;
-        }
-
-        // 1. Capped turn rate: lock yaw onto player without turn-clip chatter during active strafing
-        b.faceTarget(player.position, this.maxTurnRate, dt, true);
-
-        // 2. Lateral right vector & orbit radius ~5.5m (with hysteresis to avoid forward/back blend chatter)
-        const preferred = this.preferredOrbitRadius;
-        if (dist > preferred + 0.55) {
-          this.isRadialClosing = true;
-          this.isRadialBacking = false;
-        } else if (dist < preferred + 0.20) {
-          this.isRadialClosing = false;
-        }
-        if (dist < preferred - 0.55) {
-          this.isRadialBacking = true;
-          this.isRadialClosing = false;
-        } else if (dist > preferred - 0.20) {
-          this.isRadialBacking = false;
-        }
-        let radialFactor = 0;
-        if (this.isRadialClosing) {
-          radialFactor = Math.min(1.0, (dist - preferred) * 0.7);
-        } else if (this.isRadialBacking) {
-          radialFactor = -Math.min(1.0, (preferred - dist) * 0.7);
-        }
-
-        const currentStrafeDir: 1 | -1 = activeSubgoal.strafeDir ?? this.strafeDir;
-        const yaw = b.group.rotation.y;
-        forwardFromYawXZ(yaw, _vFwd);
-        rightFromYawXZ(yaw, _vRight);
-        _vStrafe.copy(_vRight).multiplyScalar(currentStrafeDir);
-
-        // 3. Short raycaster (~2m) in active strafe direction every frame
-        _vRayOrigin.set(b.group.position.x, 1.0, b.group.position.z);
-        this.raycaster.set(_vRayOrigin, _vStrafe);
-        this.raycaster.far = 2.0;
-
-        let hitWall = false;
-        const obstacles = arena?.getCollisionObstacles ? arena.getCollisionObstacles() : [];
-        if (obstacles.length > 0) {
-          const hits = this.raycaster.intersectObjects(obstacles, false);
-          if (hits.length > 0 && hits[0].distance <= 2.0) {
-            hitWall = true;
-          }
-        }
-
-        // Boundary check against arena radius
-        _vFuturePos.copy(b.group.position).addScaledVector(_vStrafe, 2.0);
-        if (_vFuturePos.length() >= arenaRadius - b.radius - 0.5) {
-          hitWall = true;
-        }
-
-        if (hitWall) {
-          const inverted: 1 | -1 = currentStrafeDir === 1 ? -1 : 1;
-          this.strafeDir = inverted;
-          activeSubgoal.strafeDir = inverted;
-          _vStrafe.copy(_vRight).multiplyScalar(inverted);
-
-          // If backed near a boundary while inspecting, hop cleanly toward open arena floor
-          if (activeSubgoal.timer >= 0.70 && this.canTriggerRepositionJump() && !player.isHealing) {
-            this.triggerRepositionJump(player.position, arena, arenaRadius, 'circle');
-            return;
-          }
-        }
-
-        // Proactive Malenia-style movement around the player to inspect or launch a surprise gap-close
-        if (
-          activeSubgoal.timer >= 1.0 &&
-          this.canTriggerRepositionJump() &&
-          this.hasPerformedAttackSinceJump &&
-          !player.isHealing &&
-          dist <= 7.4
-        ) {
-          const intent: RepositionIntent =
-            dist >= 4.2 && Math.random() < 0.45 ? 'engage' : 'circle';
-          this.triggerRepositionJump(player.position, arena, arenaRadius, intent);
-          return;
-        }
-
-        const strafeSpeed = b.isPhase2 ? BOSS_CONFIG.strafeSpeedPhase2 : BOSS_CONFIG.strafeSpeedPhase1;
-        _vMoveStep.copy(_vStrafe).multiplyScalar(strafeSpeed);
-        if (radialFactor !== 0) {
-          _vMoveStep.addScaledVector(_vFwd, radialFactor * (strafeSpeed * 0.65));
-        }
-        b.group.position.addScaledVector(_vMoveStep, dt);
-
-        // Smooth locomotion weight blending update
-        b.updateLocomotionWeights(dt, activeSubgoal.strafeDir ?? this.strafeDir, radialFactor);
-
-        const maxDuration = activeSubgoal.duration ?? 2.5;
-        if (activeSubgoal.timer >= maxDuration || (this.attackCooldown <= 0 && activeSubgoal.timer >= 1.5)) {
-          this.goalStack.pop();
-        }
+        this.strafeController.update(this, b, player, arena, arenaRadius, dt, activeSubgoal);
         break;
       }
 
       case 'APPROACH': {
-        activeSubgoal.timer = (activeSubgoal.timer ?? 0) + dt;
-        b.state = 'approach';
-
-        // Face player with capped turn rate without interrupting walk/run stride with turn overlays
-        b.faceTarget(player.position, this.maxTurnRate, dt, true);
-
-        const dist = b.distanceTo(player.position);
-        const sprintThreshold = b.isPhase2
-          ? BOSS_ATTACK_CONFIG.phase2.sprintThresholdDist
-          : BOSS_CONFIG.runThresholdDist;
-        const shouldSprint = dist > sprintThreshold;
-        const speed = shouldSprint
-          ? b.isPhase2
-            ? BOSS_CONFIG.runSpeedPhase2
-            : BOSS_CONFIG.runSpeedPhase1
-          : b.isPhase2
-            ? BOSS_CONFIG.approachSpeedPhase2
-            : BOSS_CONFIG.approachSpeedPhase1;
-        forwardFromYawXZ(b.group.rotation.y, _vFwd);
-
-        b.group.position.addScaledVector(_vFwd, speed * dt);
-
-        // Blend smoothly between forward walk (1.0) and sprint run (2.0) when far away
-        b.updateLocomotionWeights(dt, 0, shouldSprint ? 2.0 : 1.0);
-
-        // Gap-Closing Running Combos:
-        // When closing in while sprinting and facing the player, smoothly commit into running combo:
-        if ((shouldSprint || b.isPhase2) && activeSubgoal.timer >= 0.28 && this.isFacingTarget(player.position, 0.48)) {
-          // 1. Run -> Slide Attack Combo at mid/close-mid range
-          if (
-            dist <= BOSS_ATTACK_CONFIG.slide.approachMaxDist &&
-            dist >= BOSS_ATTACK_CONFIG.slide.approachMinDist
-          ) {
-            this.goalStack.pop();
-            this.startAttack(BOSS_ATTACKS.slide);
-            return;
-          }
-          // 2. Run -> Jump Attack Combo at extended mid/long range (1.5x reach)
-          if (
-            dist <= BOSS_ATTACK_CONFIG.jump.approachMaxRange &&
-            dist >= BOSS_ATTACK_CONFIG.jump.approachMinRange &&
-            Math.random() < BOSS_ATTACK_CONFIG.jump.approachTriggerChance
-          ) {
-            this.goalStack.pop();
-            this.startAttack(BOSS_ATTACKS.jump);
-            return;
-          }
-        }
-
-        // Occasional surprise hop during mid-range approach to flank or close fast
-        if (
-          dist >= 4.5 &&
-          dist <= 6.4 &&
-          activeSubgoal.timer >= 0.55 &&
-          this.canTriggerRepositionJump() &&
-          this.hasPerformedAttackSinceJump &&
-          Math.random() < 0.18 * dt * 10
-        ) {
-          this.triggerRepositionJump(
-            player.position,
-            arena,
-            arenaRadius,
-            Math.random() < 0.6 ? 'engage' : 'circle',
-          );
-          return;
-        }
-
-        const prefDist = activeSubgoal.preferredDistance ?? BOSS_CONFIG.approachPreferredDist;
-        const maxTime = activeSubgoal.duration ?? 2.2;
-        if (dist <= prefDist || activeSubgoal.timer >= maxTime) {
-          this.goalStack.pop();
-          if (this.goalStack.length === 0) {
-            if (!this.isFacingTarget(player.position, 0.42)) {
-              // Player slipped behind/flanked: reactive jump evade or turn/spin360
-              if (this.canTriggerRepositionJump() && this.flankExposureTimer >= BOSS_CONFIG.repositionFlankDelay) {
-                this.triggerRepositionJump(player.position, arena, arenaRadius, 'escape_flank');
-              } else if (b.isPhase2 && dist <= 3.8) {
-                this.startAttack(BOSS_ATTACKS.spin360);
-              } else {
-                b.state = 'idle';
-                b.faceTarget(player.position, this.maxTurnRate, dt, false);
-              }
-            } else if (dist > 3.85) {
-              if (this.canTriggerRepositionJump() && Math.random() < 0.35) {
-                this.triggerRepositionJump(player.position, arena, arenaRadius, 'engage');
-              } else if (Math.random() < BOSS_ATTACK_CONFIG.slide.approachFinishWeight) {
-                this.startAttack(BOSS_ATTACKS.slide);
-              } else {
-                this.startAttack(BOSS_ATTACKS.jump);
-              }
-            } else {
-              const roll = Math.random();
-              if (b.isPhase2 && roll < 0.25) {
-                this.startAttack(BOSS_ATTACKS.spin360);
-              } else if (roll < 0.48) {
-                this.queueCombo(BOSS_ATTACKS.light, BOSS_ATTACKS.downward);
-              } else if (roll < 0.70) {
-                this.startAttack(BOSS_ATTACKS.slide);
-              } else if (roll < 0.85) {
-                this.queueCombo(BOSS_ATTACKS.combo, BOSS_ATTACKS.downward);
-              } else {
-                this.startAttack(BOSS_ATTACKS.downward);
-              }
-            }
-          }
-        }
+        this.approachController.update(this, b, player, arena, arenaRadius, dt, activeSubgoal);
         break;
       }
 

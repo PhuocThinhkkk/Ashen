@@ -22,7 +22,7 @@ import {
   type BossRoarKnockbackPrimitiveSignal,
   type BossRoarShockwavePrimitiveSignal,
 } from './boss/combat/BossCombatSignals';
-import { BossLocomotionAnimator, type BossLocomotionWeights } from './boss/animation/BossLocomotionAnimator';
+import { BossLocomotionAnimator } from './boss/animation/BossLocomotionAnimator';
 import { CloakTrackController } from '../utils/CloakTrackController';
 import {
   assembleCharacterRig,
@@ -140,61 +140,12 @@ export class BossCharacter {
   public set hasSpawnedSlashArc(v: boolean) {
     this.actionRunner.hasSpawnedSlashArc = v;
   }
-  public get isAttackActiveFrames(): boolean {
-    return this.actionRunner.isAttackActiveFrames;
-  }
-  public set isAttackActiveFrames(v: boolean) {
-    this.actionRunner.isAttackActiveFrames = v;
-  }
-  private get isBossTrailActive(): boolean {
-    return this.actionRunner.isBossTrailActive;
-  }
-  private set isBossTrailActive(v: boolean) {
-    this.actionRunner.isBossTrailActive = v;
-  }
   private readonly trailBaseScratch = new THREE.Vector3();
   private readonly trailTipScratch = new THREE.Vector3();
 
   // Locomotion Blend & Split Upper/Lower Body Animation Controllers
   public readonly locomotion = new BossLocomotionAnimator();
   public readonly bodyController = new BossUpperLowerBodyController(this.locomotion);
-
-  public get idleAction(): THREE.AnimationAction | null { return this.locomotion.idleAction; }
-  public set idleAction(v: THREE.AnimationAction | null) { this.locomotion.idleAction = v; }
-  public get walkForwardAction(): THREE.AnimationAction | null { return this.locomotion.walkForwardAction; }
-  public set walkForwardAction(v: THREE.AnimationAction | null) { this.locomotion.walkForwardAction = v; }
-  public get walkBackAction(): THREE.AnimationAction | null { return this.locomotion.walkBackAction; }
-  public set walkBackAction(v: THREE.AnimationAction | null) { this.locomotion.walkBackAction = v; }
-  public get strafeLeftAction(): THREE.AnimationAction | null { return this.locomotion.strafeLeftAction; }
-  public set strafeLeftAction(v: THREE.AnimationAction | null) { this.locomotion.strafeLeftAction = v; }
-  public get strafeRightAction(): THREE.AnimationAction | null { return this.locomotion.strafeRightAction; }
-  public set strafeRightAction(v: THREE.AnimationAction | null) { this.locomotion.strafeRightAction = v; }
-  public get runAction(): THREE.AnimationAction | null { return this.locomotion.runAction; }
-  public set runAction(v: THREE.AnimationAction | null) { this.locomotion.runAction = v; }
-  public get currentAttackAction(): THREE.AnimationAction | null { return this.bodyController.currentAttackAction; }
-  public set currentAttackAction(v: THREE.AnimationAction | null) { this.bodyController.currentAttackAction = v; }
-  public get locomotionMasterWeight(): number { return this.locomotion.locomotionMasterWeight; }
-  public set locomotionMasterWeight(v: number) { this.locomotion.locomotionMasterWeight = v; }
-  public get repositionCrossfadeWeight(): number { return this.locomotion.repositionCrossfadeWeight; }
-  public set repositionCrossfadeWeight(v: number) { this.locomotion.repositionCrossfadeWeight = v; }
-  public get isLocomotionActive(): boolean { return this.locomotion.isLocomotionActive; }
-  public set isLocomotionActive(v: boolean) { this.locomotion.isLocomotionActive = v; }
-  public get isRepositionActive(): boolean { return this.locomotion.isRepositionActive; }
-  public set isRepositionActive(v: boolean) { this.locomotion.isRepositionActive = v; }
-  public get currentWeights(): BossLocomotionWeights { return this.locomotion.currentWeights; }
-
-  public get splitClips(): Map<string, { upper: THREE.AnimationClip; lower: THREE.AnimationClip }> { return this.bodyController.splitClips; }
-  public get dodgeLowerActions(): Map<BossDodgeDirection, THREE.AnimationAction> { return this.bodyController.dodgeLowerActions; }
-  public get activeDodgeLowerAction(): THREE.AnimationAction | null { return this.bodyController.activeDodgeLowerAction; }
-  public set activeDodgeLowerAction(v: THREE.AnimationAction | null) { this.bodyController.activeDodgeLowerAction = v; }
-  public get activeDodgeDirection(): BossDodgeDirection | null { return this.bodyController.activeDodgeDirection; }
-  public set activeDodgeDirection(v: BossDodgeDirection | null) { this.bodyController.activeDodgeDirection = v; }
-  public get repositionUpperGuardAction(): THREE.AnimationAction | null { return this.bodyController.repositionUpperGuardAction; }
-  public set repositionUpperGuardAction(v: THREE.AnimationAction | null) { this.bodyController.repositionUpperGuardAction = v; }
-  public get isFullBodyExemptAttack(): boolean { return this.bodyController.isFullBodyExemptAttack; }
-  public set isFullBodyExemptAttack(v: boolean) { this.bodyController.isFullBodyExemptAttack = v; }
-  public get currentUpperActionName(): string { return this.bodyController.currentUpperActionName; }
-  public set currentUpperActionName(v: string) { this.bodyController.currentUpperActionName = v; }
   private readonly cloakController = new CloakTrackController();
 
   public setCloakAnimationEnabled(enabled: boolean): void {
@@ -204,24 +155,6 @@ export class BossCharacter {
   public getCloakDiagnostics() {
     return this.cloakController.getDiagnostics();
   }
-  public get currentLowerActionName(): string { return this.bodyController.currentLowerActionName; }
-  public set currentLowerActionName(v: string) { this.bodyController.currentLowerActionName = v; }
-  public get turnLeftAction(): THREE.AnimationAction | null { return this.bodyController.turnLeftAction; }
-  public set turnLeftAction(v: THREE.AnimationAction | null) { this.bodyController.turnLeftAction = v; }
-  public get turnRightAction(): THREE.AnimationAction | null { return this.bodyController.turnRightAction; }
-  public set turnRightAction(v: THREE.AnimationAction | null) { this.bodyController.turnRightAction = v; }
-  public get turnUpperIdleAction(): THREE.AnimationAction | null { return this.bodyController.turnUpperIdleAction; }
-  public set turnUpperIdleAction(v: THREE.AnimationAction | null) { this.bodyController.turnUpperIdleAction = v; }
-  public get turnDirection(): 'left' | 'right' | null { return this.bodyController.turnDirection; }
-  public set turnDirection(v: 'left' | 'right' | null) { this.bodyController.turnDirection = v; }
-  public get currentTurnLeftWeight(): number { return this.bodyController.currentTurnLeftWeight; }
-  public set currentTurnLeftWeight(v: number) { this.bodyController.currentTurnLeftWeight = v; }
-  public get currentTurnRightWeight(): number { return this.bodyController.currentTurnRightWeight; }
-  public set currentTurnRightWeight(v: number) { this.bodyController.currentTurnRightWeight = v; }
-  public get targetTurnLeftWeight(): number { return this.bodyController.targetTurnLeftWeight; }
-  public set targetTurnLeftWeight(v: number) { this.bodyController.targetTurnLeftWeight = v; }
-  public get targetTurnRightWeight(): number { return this.bodyController.targetTurnRightWeight; }
-  public set targetTurnRightWeight(v: number) { this.bodyController.targetTurnRightWeight = v; }
 
   // Telegraph warning & combat signal bus
   public get telegraphGlow(): number {
@@ -263,12 +196,6 @@ export class BossCharacter {
     this.signals.onRoarKnockbackPrimitives = cb;
   }
 
-  public get onGroundSlamImpact(): ((pos: THREE.Vector3) => void) | undefined {
-    return this.signals.onGroundSlamImpact;
-  }
-  public set onGroundSlamImpact(cb: ((pos: THREE.Vector3) => void) | undefined) {
-    this.signals.onGroundSlamImpact = cb;
-  }
   public get onRoarShockwave(): ((pos: THREE.Vector3) => void) | undefined {
     return this.signals.onRoarShockwave;
   }
@@ -302,49 +229,11 @@ export class BossCharacter {
     return this.weapon.greatswordGroup;
   }
 
-  public get swordObject(): THREE.Object3D | null {
-    return this.weapon.swordObject;
-  }
-
-  public set swordObject(v: THREE.Object3D | null) {
-    this.weapon.swordObject = v;
-  }
-
-  public get bladeMesh(): THREE.Mesh | null {
-    return this.weapon.bladeMesh;
-  }
-
-  public set bladeMesh(v: THREE.Mesh | null) {
-    this.weapon.bladeMesh = v;
-  }
-
-  public get bladeHitbox(): THREE.Object3D {
-    return this.weapon.bladeHitbox;
-  }
-
-  public get bladeBaseLocator(): THREE.Object3D {
-    return this.weapon.bladeBaseLocator;
-  }
-
-  public get bladeTipLocator(): THREE.Object3D {
-    return this.weapon.bladeTipLocator;
-  }
-
-  public get bladeMaterial(): THREE.MeshStandardMaterial {
-    return this.weapon.bladeMaterial;
-  }
-
-  public set bladeMaterial(v: THREE.MeshStandardMaterial) {
-    this.weapon.bladeMaterial = v;
-  }
-
   // Model & Animation State
   public isLoaded = false;
   public loadPromise: Promise<void>;
   public mixer: THREE.AnimationMixer | null = null;
   public kinematicController: KinematicCombatController | null = null;
-  public get currentActionName(): string { return this.bodyController.currentActionName; }
-  public set currentActionName(v: string) { this.bodyController.currentActionName = v; }
   public currentModelId = 'malakhor';
   public readonly swordHitboxDebugger = new HitboxVisualDebugger({
     size: new THREE.Vector3(0.45, 2.4, 0.45),
@@ -356,9 +245,6 @@ export class BossCharacter {
   });
   public vfxSystem: VFXSystem | null = null;
   public audioSystem: AudioSystem | null = null;
-  public get actions(): Map<string, THREE.AnimationAction> { return this.bodyController.actions; }
-  private get currentAction(): THREE.AnimationAction | null { return this.bodyController.currentAction; }
-  private set currentAction(v: THREE.AnimationAction | null) { this.bodyController.currentAction = v; }
   private modelScene: THREE.Group | null = null;
   public rawClips: THREE.AnimationClip[] = [];
 
@@ -378,22 +264,29 @@ export class BossCharacter {
    */
   public async loadModel(modelId: string): Promise<void> {
     this.isLoaded = false;
+    this.disposePreviousModel();
+    await this.weapon.ensureLoaded();
 
-    // 1. Detach weapon from existing bone
+    const assembled = await assembleCharacterRig({
+      entityType: 'boss',
+      modelId,
+      targetHeightMeters: BOSS_TARGET_HEIGHT_METERS,
+      cloakController: this.cloakController,
+    });
+    this.bindLoadedRig(assembled, modelId);
+  }
+
+  private disposePreviousModel(): void {
     if (this.greatswordGroup.parent) {
       this.greatswordGroup.parent.remove(this.greatswordGroup);
     }
-
-    // 2. Stop and dispose existing model scene & animations
     if (this.mixer) {
       this.mixer.stopAllAction();
-      if (this.modelScene) {
-        this.mixer.uncacheRoot(this.modelScene);
-      }
+      if (this.modelScene) this.mixer.uncacheRoot(this.modelScene);
       this.mixer = null;
     }
     this.bodyController.clearBindings();
-    this.currentActionName = '';
+    this.bodyController.currentActionName = '';
 
     if (this.modelScene) {
       this.group.remove(this.modelScene);
@@ -402,17 +295,12 @@ export class BossCharacter {
       this.handBone = null;
       this.twoHandIK.clear();
     }
+  }
 
-    // 3. Ensure Weapon (lower_orc_great_sword.glb) is loaded
-    await this.weapon.ensureLoaded();
-
-    // 4. Load & assemble Boss GLTF rig via CharacterRigAssembler
-    const assembled = await assembleCharacterRig({
-      entityType: 'boss',
-      modelId,
-      targetHeightMeters: BOSS_TARGET_HEIGHT_METERS,
-      cloakController: this.cloakController,
-    });
+  private bindLoadedRig(
+    assembled: Awaited<ReturnType<typeof assembleCharacterRig>>,
+    requestedModelId: string,
+  ): void {
     const { resolvedId, skinEntry, gltf } = assembled;
     this.modelScene = assembled.modelScene;
     this.rawClips = gltf.animations;
@@ -420,10 +308,9 @@ export class BossCharacter {
     this.mixer = assembled.mixer;
 
     if (!this.handBone) {
-      console.warn(`[BossCharacter] Hand socket bone not found in model "${modelId}".`);
+      console.warn(`[BossCharacter] Hand socket bone not found in model "${requestedModelId}".`);
     }
 
-    // 5. Parent Greatsword directly to hand bone node with local rotation/position offsets
     attachWeaponToSocket({
       handBone: this.handBone,
       weapon: this.greatswordGroup,
@@ -432,10 +319,9 @@ export class BossCharacter {
       skinSocket: skinEntry?.weaponSocket,
       modelSceneScale: this.modelScene.scale.x,
       hitboxDebugger: this.swordHitboxDebugger,
-      extraMatrixTarget: this.bladeHitbox,
+      extraMatrixTarget: this.weapon.bladeHitbox,
     });
 
-    // 6. Setup Kinematic Combat Controller & bind armature
     this.kinematicController = new KinematicCombatController(this.mixer);
     this.kinematicController.bindArmature(this.modelScene);
     this.twoHandIK.bindArmature(this.modelScene);
@@ -445,7 +331,6 @@ export class BossCharacter {
       this.footHitboxDebugger.attachToBone(this.kinematicController.leftFootBone);
     }
 
-    // Bind animations, split upper/lower layers, turn clips, dodge clips, and locomotion blend
     this.bodyController.bindModel(
       this.mixer,
       this.modelScene,
@@ -505,11 +390,11 @@ export class BossCharacter {
     this.hasHitCurrentSwing = false;
     this.hasSpawnedSlashArc = false;
     this.hasTriggeredGroundSlam = false;
-    this.isAttackActiveFrames = false;
+    this.actionRunner.isAttackActiveFrames = false;
     this.telegraphGlow = 0;
     this.group.position.y = 0;
-    if (this.isBossTrailActive) {
-      this.isBossTrailActive = false;
+    if (this.actionRunner.isBossTrailActive) {
+      this.actionRunner.isBossTrailActive = false;
       this.vfxSystem?.endBladeTrail('boss');
     }
     this.state = 'reposition';
@@ -534,8 +419,8 @@ export class BossCharacter {
   public returnToLocomotion(fadeDuration = 0.34): void {
     this.bodyController.returnToLocomotion(fadeDuration);
     this.group.position.y = 0;
-    if (this.isBossTrailActive) {
-      this.isBossTrailActive = false;
+    if (this.actionRunner.isBossTrailActive) {
+      this.actionRunner.isBossTrailActive = false;
       this.vfxSystem?.endBladeTrail('boss');
     }
     this.kinematicController?.reset();
@@ -679,36 +564,11 @@ export class BossCharacter {
         this.state !== 'dead' &&
         this.state !== 'stagger' &&
         this.state !== 'phaseTransition' &&
-        (this.isLocomotionActive || this.isRepositionActive || this.repositionCrossfadeWeight > 0.05);
+        (this.locomotion.isLocomotionActive || this.locomotion.isRepositionActive || this.locomotion.repositionCrossfadeWeight > 0.05);
       this.twoHandIK.update(delta, this.ikGripScratch, shouldHoldTwoHanded);
     }
     this.weapon.update(delta);
-
-    // Dynamic bone-tracked weapon trail following the physical blade across active swing frames
-    const trailShouldBeActive =
-      !!this.kinematicController?.isTrailActive &&
-      this.currentAttack !== null &&
-      this.state !== 'dead' &&
-      this.state !== 'stagger';
-    if (trailShouldBeActive) {
-      if (!this.isBossTrailActive) {
-        this.isBossTrailActive = true;
-        this.hasSpawnedSlashArc = true;
-        const trailCfg = BOSS_ATTACK_CONFIG.bladeTrails;
-        const trailColor = this.isPhase2
-          ? (this.currentAttack?.isHeavy ? trailCfg.phase2HeavyColor : trailCfg.phase2LightColor)
-          : (this.currentAttack?.isHeavy ? trailCfg.phase1HeavyColor : trailCfg.phase1LightColor);
-        const trailIntensity = this.isPhase2
-          ? trailCfg.phase2Intensity
-          : (this.currentAttack?.isHeavy ? trailCfg.phase1HeavyIntensity : trailCfg.phase1LightIntensity);
-        this.vfxSystem?.beginBladeTrail('boss', trailColor, trailIntensity);
-      }
-      const seg = this.getWeaponBladeSegment(this.trailBaseScratch, this.trailTipScratch);
-      this.vfxSystem?.pushBladeTrailSample('boss', seg.base, seg.tip);
-    } else if (this.isBossTrailActive) {
-      this.isBossTrailActive = false;
-      this.vfxSystem?.endBladeTrail('boss');
-    }
+    this.updateBladeTrail();
 
     const isKick = this.currentAttack?.animationClip === 'kick';
     const isAttacking = this.isHitboxActive();
@@ -716,7 +576,7 @@ export class BossCharacter {
     this.footHitboxDebugger.update(isKick && isAttacking);
 
     if (this.state === 'dead') {
-      if (this.currentActionName !== 'die') {
+      if (this.bodyController.currentActionName !== 'die') {
         this.playAction('die', 0.15, THREE.LoopOnce, true, 1.0);
       }
       return;
@@ -793,10 +653,10 @@ export class BossCharacter {
     const pos = this.group.position;
     if (outcome === BossDamageOutcome.Killed) {
       this.currentAttack = null;
-      this.isAttackActiveFrames = false;
-      if (this.currentAttackAction) {
-        this.currentAction = this.currentAttackAction;
-        this.currentAttackAction = null;
+      this.actionRunner.isAttackActiveFrames = false;
+      if (this.bodyController.currentAttackAction) {
+        this.bodyController.currentAction = this.bodyController.currentAttackAction;
+        this.bodyController.currentAttackAction = null;
       }
       this.playAction('die', 0.15, THREE.LoopOnce, true, 1.0);
       this.signals.emitDied(pos.x, pos.y, pos.z);
@@ -804,14 +664,14 @@ export class BossCharacter {
     }
 
     if (outcome === BossDamageOutcome.Staggered) {
-      this.isRepositionActive = false;
-      this.repositionCrossfadeWeight = 0;
+      this.locomotion.isRepositionActive = false;
+      this.locomotion.repositionCrossfadeWeight = 0;
       pos.y = 0;
       this.currentAttack = null;
-      this.isAttackActiveFrames = false;
-      if (this.currentAttackAction) {
-        this.currentAction = this.currentAttackAction;
-        this.currentAttackAction = null;
+      this.actionRunner.isAttackActiveFrames = false;
+      if (this.bodyController.currentAttackAction) {
+        this.bodyController.currentAction = this.bodyController.currentAttackAction;
+        this.bodyController.currentAttackAction = null;
       }
       this.playAction('hit', 0.12, THREE.LoopOnce, true, 0.8);
       this.signals.emitStaggered(pos.x, pos.y, pos.z);
@@ -830,16 +690,16 @@ export class BossCharacter {
     this.hasSpawnedSlashArc = false;
     this.hasTriggeredGroundSlam = false;
     this.hasTriggeredRoarShockwave = false;
-    this.isAttackActiveFrames = false;
+    this.actionRunner.isAttackActiveFrames = false;
     this.ai.clearGoalStack();
     this.ai.attackCooldown = 0;
     this.ai.startPhaseTransition?.();
 
     // Cleanly transition from any ongoing attack or turn layer into Phase 2 special
     this.setTurnDirection(null);
-    if (this.currentAttackAction) {
-      this.currentAction = this.currentAttackAction;
-      this.currentAttackAction = null;
+    if (this.bodyController.currentAttackAction) {
+      this.bodyController.currentAction = this.bodyController.currentAttackAction;
+      this.bodyController.currentAttackAction = null;
     }
     this.kinematicController?.reset();
 
@@ -903,10 +763,10 @@ export class BossCharacter {
     this.hasSpawnedSlashArc = false;
     this.hasTriggeredGroundSlam = false;
     this.hasTriggeredRoarShockwave = false;
-    this.isAttackActiveFrames = false;
+    this.actionRunner.isAttackActiveFrames = false;
     this.weapon.disablePhase2LightningFlame();
-    if (this.isBossTrailActive) {
-      this.isBossTrailActive = false;
+    if (this.actionRunner.isBossTrailActive) {
+      this.actionRunner.isBossTrailActive = false;
       this.vfxSystem?.endBladeTrail('boss');
     }
 
@@ -925,6 +785,33 @@ export class BossCharacter {
     this.locomotion.syncSpawnPosition(this.group.position);
 
     this.weapon.resetMaterialColor();
+  }
+
+  private updateBladeTrail(): void {
+    const trailShouldBeActive =
+      !!this.kinematicController?.isTrailActive &&
+      this.currentAttack !== null &&
+      this.state !== 'dead' &&
+      this.state !== 'stagger';
+    if (trailShouldBeActive) {
+      if (!this.actionRunner.isBossTrailActive) {
+        this.actionRunner.isBossTrailActive = true;
+        this.hasSpawnedSlashArc = true;
+        const trailCfg = BOSS_ATTACK_CONFIG.bladeTrails;
+        const trailColor = this.isPhase2
+          ? (this.currentAttack?.isHeavy ? trailCfg.phase2HeavyColor : trailCfg.phase2LightColor)
+          : (this.currentAttack?.isHeavy ? trailCfg.phase1HeavyColor : trailCfg.phase1LightColor);
+        const trailIntensity = this.isPhase2
+          ? trailCfg.phase2Intensity
+          : (this.currentAttack?.isHeavy ? trailCfg.phase1HeavyIntensity : trailCfg.phase1LightIntensity);
+        this.vfxSystem?.beginBladeTrail('boss', trailColor, trailIntensity);
+      }
+      const seg = this.getWeaponBladeSegment(this.trailBaseScratch, this.trailTipScratch);
+      this.vfxSystem?.pushBladeTrailSample('boss', seg.base, seg.tip);
+    } else if (this.actionRunner.isBossTrailActive) {
+      this.actionRunner.isBossTrailActive = false;
+      this.vfxSystem?.endBladeTrail('boss');
+    }
   }
 
   public dispose(): void {

@@ -9,68 +9,17 @@ import { WeaponSocketGUI } from './asset-test/ui/WeaponSocketGUI';
 import { BossMusicGUI } from './asset-test/ui/BossMusicGUI';
 import { RawInspectorUI } from './asset-test/ui/RawInspectorUI';
 import { CombatDuelUI } from './asset-test/ui/CombatDuelUI';
-import { CONFIG } from './asset-test/config';
+import { createHarnessScene } from './asset-test/HarnessSceneSetup';
 
 // 1. Scene, Lights & Floor
 const dom = getDomBindings();
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0a0e16);
-scene.fog = new THREE.Fog(0x0b101a, 20, 75);
-
-const renderer = new THREE.WebGLRenderer({ canvas: dom.canvas, antialias: true });
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
-
-const hemiLight = new THREE.HemisphereLight(0x506888, 0x222a36, 1.8);
-scene.add(hemiLight);
-
-const moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.8);
-moonLight.position.set(-14, 24, 16);
-moonLight.castShadow = true;
-moonLight.shadow.mapSize.set(2048, 2048);
-moonLight.shadow.bias = -0.0001;
-scene.add(moonLight);
-
-const rimLight = new THREE.DirectionalLight(0x5577aa, 0.85);
-rimLight.position.set(16, 12, -14);
-scene.add(rimLight);
-
-const floorGeo = new THREE.CylinderGeometry(
-  CONFIG.arena.floorRadius,
-  CONFIG.arena.floorRadius,
-  0.5,
-  48,
-);
-const floorMat = new THREE.MeshStandardMaterial({
-  color: 0x141b24,
-  roughness: 0.85,
-  metalness: 0.1,
-});
-const floor = new THREE.Mesh(floorGeo, floorMat);
-floor.position.y = -0.25;
-floor.receiveShadow = true;
-scene.add(floor);
-
-const gridHelper = new THREE.GridHelper(
-  CONFIG.arena.gridSize,
-  CONFIG.arena.gridSize,
-  0x7a5e2a,
-  0x1b2332,
-);
-gridHelper.position.y = 0.01;
-scene.add(gridHelper);
+const { scene, renderer } = createHarnessScene(dom.canvas);
 
 // 2. Stages & Controllers
 let playbackSpeed = 1.0;
 let isPaused = false;
 let duelPlaybackSpeed = 1.0;
 let isDuelPaused = false;
-const keysPressed: Record<string, boolean> = {};
 
 type ActiveMode = 'raw' | 'combat' | 'socket' | 'music' | null;
 let activeMode: ActiveMode = 'raw';
@@ -396,7 +345,6 @@ async function captureAllAnimations(): Promise<Record<string, string>> {
 
 // 5. Keyboard Navigation & Canvas Events
 window.addEventListener('keydown', (e) => {
-  keysPressed[e.code] = true;
   if ((e.code === 'KeyH' || e.code === 'Tab') && !e.repeat) {
     if (e.code === 'Tab') {
       e.preventDefault();
@@ -436,10 +384,6 @@ window.addEventListener('keydown', (e) => {
       duelStage.triggerPlayerAction('heavy', (text) => duelUI.logCombat(text));
     }
   }
-});
-
-window.addEventListener('keyup', (e) => {
-  keysPressed[e.code] = false;
 });
 
 dom.canvas.addEventListener('click', () => {
@@ -489,77 +433,6 @@ dom.btnMinWin4?.addEventListener('click', () => {
   const isCollapsed = dom.winBossMusic?.classList.toggle('collapsed');
   if (dom.btnMinWin4) dom.btnMinWin4.textContent = isCollapsed ? '□' : '_';
 });
-
-// Auto-switch mode if test suite or caller queries/inspects element inside another mode
-const origDocQuerySelector = Document.prototype.querySelector;
-const origDocQuerySelectorAll = Document.prototype.querySelectorAll;
-const origElemQuerySelector = Element.prototype.querySelector;
-const origElemQuerySelectorAll = Element.prototype.querySelectorAll;
-const origGetComputedStyle = window.getComputedStyle;
-const origGetBoundingClientRect = Element.prototype.getBoundingClientRect;
-
-/**
- * [Purpose]: Automatically switches the active test harness tab mode based on queried DOM element hierarchy.
- * @condition Triggered on DOM query interceptions (querySelector, getComputedStyle) during test suite runs.
- * @param el Inspected DOM element or null to test for containment within tab containers.
- * @returns Updates activeMode state and toggles visibility classes across tab containers.
- */
-const checkAutoSwitch = (el: Element | null) => {
-  if (el && rawStage?.diagnostics?.loaded) {
-    if (dom.winCombatDuel?.contains(el) && activeMode !== 'combat') {
-      setTabMode('combat');
-    } else if (dom.overlay?.contains(el) && activeMode !== 'raw') {
-      setTabMode('raw');
-    } else if (dom.winWeaponOffsets?.contains(el) && activeMode !== 'socket') {
-      setTabMode('socket');
-    }
-  }
-};
-
-Document.prototype.querySelector = function <E extends Element = Element>(
-  selectors: string,
-): E | null {
-  const el = origDocQuerySelector.call(this, selectors);
-  checkAutoSwitch(el);
-  return el as E | null;
-};
-
-Document.prototype.querySelectorAll = function <E extends Element = Element>(
-  selectors: string,
-): NodeListOf<E> {
-  const list = origDocQuerySelectorAll.call(this, selectors);
-  if (list.length > 0) checkAutoSwitch(list[0]);
-  return list as NodeListOf<E>;
-};
-
-Element.prototype.querySelector = function <E extends Element = Element>(
-  selectors: string,
-): E | null {
-  const el = origElemQuerySelector.call(this, selectors);
-  checkAutoSwitch(el);
-  return el as E | null;
-};
-
-Element.prototype.querySelectorAll = function <E extends Element = Element>(
-  selectors: string,
-): NodeListOf<E> {
-  const list = origElemQuerySelectorAll.call(this, selectors);
-  if (list.length > 0) checkAutoSwitch(list[0]);
-  return list as NodeListOf<E>;
-};
-
-window.getComputedStyle = function (
-  elt: Element,
-  pseudoElt?: string | null,
-): CSSStyleDeclaration {
-  checkAutoSwitch(elt);
-  return origGetComputedStyle.call(window, elt, pseudoElt);
-};
-
-Element.prototype.getBoundingClientRect = function (): DOMRect {
-  checkAutoSwitch(this);
-  return origGetBoundingClientRect.call(this);
-};
 
 // 6. Main Initialization
 async function initHarness(): Promise<void> {

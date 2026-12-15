@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { configureAction } from '../../../utils/AnimationActionUtils';
 
 export interface BossLocomotionWeights {
   idle: number;
@@ -68,18 +69,16 @@ export class BossLocomotionAnimator {
     if (this.runAction) this.locoActionSet.add(this.runAction);
 
     for (const action of this.locoActionSet) {
-      action.setLoop(THREE.LoopRepeat, Infinity);
-      action.setEffectiveTimeScale(1.0);
-      action.clampWhenFinished = false;
-      if (action === this.idleAction) {
-        action.enabled = true;
-        action.setEffectiveWeight(1.0);
-        if (!action.isRunning()) action.play();
-      } else {
-        // Keep zero-weight locomotion clips stopped so AnimationMixer skips interpolating unused bones
-        action.setEffectiveWeight(0.0);
-        action.stop();
-      }
+      const isIdle = action === this.idleAction;
+      // Keep zero-weight locomotion clips stopped so AnimationMixer skips interpolating unused bones
+      configureAction(action, {
+        loop: THREE.LoopRepeat,
+        timeScale: 1.0,
+        clampWhenFinished: false,
+        enabled: isIdle ? true : undefined,
+        weight: isIdle ? 1.0 : 0.0,
+        play: isIdle,
+      });
     }
 
     this.resetWeightsToIdle();

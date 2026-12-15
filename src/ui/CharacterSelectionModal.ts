@@ -1,5 +1,6 @@
 import { SkinRegistry } from '../config/skins/SkinRegistry';
 import type { SkinEntry } from '../config/skins/SkinTypes';
+import { UI_ICONS as ICONS } from './icons';
 
 export type SelectionScreenStep = 'role' | 'bossSkins' | 'playerClass' | 'knightSkins';
 
@@ -8,16 +9,6 @@ export interface CharacterSelectionModalConfig {
   currentBossSkinId: string;
   onConfirmSelection: (playerSkinId: string, bossSkinId: string) => Promise<void> | void;
 }
-
-const ICONS = {
-  BACK: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>`,
-  PREV: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>`,
-  NEXT: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>`,
-  CLOSE: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`,
-  WEAPON: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"></path><path d="m13 19 6-6"></path><path d="m16 16 4 4"></path><path d="m19 21 2-2"></path></svg>`,
-  FLASK: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6"></path><path d="M10 3v4.5l-4.5 7.5A4 4 0 0 0 8.9 21h6.2a4 4 0 0 0 3.4-6L14 7.5V3"></path></svg>`,
-  ARMOR: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`,
-};
 
 function escapeHtml(raw: string): string {
   return raw
@@ -400,7 +391,10 @@ export class CharacterSelectionModal {
         } else if (role === 'player') {
           this.pendingPlayerSkinId = skinId;
         }
+        const prevScroll = track?.scrollLeft ?? 0;
         this.render();
+        const nextTrack = this.modalEl.querySelector<HTMLElement>('#cs-carousel-track');
+        if (nextTrack) nextTrack.scrollLeft = prevScroll;
       });
     });
   }

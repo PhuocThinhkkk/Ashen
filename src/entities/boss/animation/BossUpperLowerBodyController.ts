@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { KinematicCombatController } from '../../../combat/KinematicCombatController';
 import type { BossDodgeDirection } from '../../../config/boss/actions/types';
-import { splitClipByBodyPart } from '../../../utils/AnimationSplitter';
+import { configureAction, getOrSplitClip, stopActionsExcept } from '../../../utils/AnimationActionUtils';
 import { ModelLoader } from '../../../utils/ModelLoader';
 import { BossLifecycleState, type BossCombatState } from '../combat/BossCombatState';
 import type { BossLocomotionAnimator } from './BossLocomotionAnimator';
@@ -137,12 +137,7 @@ export class BossUpperLowerBodyController {
     }
 
     const idleClip = ModelLoader.findClip(rawClips, 'idle');
-    let idleSplitUpper: THREE.AnimationClip | undefined;
-    if (idleClip) {
-      const idleSplit = splitClipByBodyPart(idleClip);
-      this.splitClips.set(idleClip.name, idleSplit);
-      idleSplitUpper = idleSplit.upper;
-    }
+    const idleSplitUpper = idleClip ? getOrSplitClip(idleClip, this.splitClips).upper : undefined;
 
     this.turnLayer.bindClips(mixer, rawClips, this.splitClips, idleSplitUpper);
     this.repositionLayer.bindClips(mixer, modelScene, rawClips, this.splitClips, idleClip ?? undefined, idleSplitUpper);
@@ -400,47 +395,10 @@ export class BossUpperLowerBodyController {
     if (groupPosition) groupPosition.y = 0;
 
     const fullAction = this.findAction(clipName);
-
-    for (const action of this.actions.values()) {
-      if (action !== fullAction && action !== prevAttack && !loco.locoActionSet.has(action)) {
-        action.stop();
-        action.setEffectiveWeight(0);
-      }
-    }
+    stopActionsExcept(this.actions.values(), fullAction, prevAttack, loco.locoActionSet);
 
     if (fullAction) {
-      fullAction.stop();
-      fullAction.reset();
-      fullAction.enabled = true;
-      fullAction.paused = false;
-      fullAction.setLoop(THREE.LoopOnce, 1);
-      fullAction.clampWhenFinished = true;
-      fullAction.setEffectiveTimeScale(timeScale);
-
-      if (prevAttack && prevAttack !== fullAction) {
-        loco.locomotionMasterWeight = 0;
-        loco.repositionCrossfadeWeight = 0;
-        this.turnLayer.clearActiveWeights();
-        loco.outgoingAction = prevAttack;
-        fullAction.setEffectiveWeight(1.0);
-        prevAttack.crossFadeTo(fullAction, fadeDuration, false);
-        fullAction.play();
-      } else {
-        loco.outgoingAction = null;
-        const incomingWeight = Math.max(0.0, 1.0 - loco.locomotionMasterWeight - loco.repositionCrossfadeWeight);
-        fullAction.setEffectiveWeight(incomingWeight);
-        fullAction.play();
-      }
-    }
-
-    if (this.kinematicController && fullAction) {
-      this.kinematicController.playAction(clipName, fullAction, {
-        fadeDuration,
-        loop: THREE.LoopOnce,
-        clampWhenFinished: true,
-        timeScale,
-        skipMixerFade: true,
-      });
+      this.startCrossfadedClip(clipName, fullAction, prevAttack, fadeDuration, THREE.LoopOnce, true, timeScale);
     }
 
     this.currentAttackAction = fullAction;
@@ -529,12 +487,7 @@ export class BossUpperLowerBodyController {
       this.currentAttackAction ??
       (this.currentAction && this.currentAction !== loco.idleAction ? this.currentAction : null);
 
-    for (const action of this.actions.values()) {
-      if (action !== finishing && !loco.locoActionSet.has(action)) {
-        action.stop();
-        action.setEffectiveWeight(0);
-      }
-    }
+    stopActionsExcept(this.actions.values(), finishing, null, loco.locoActionSet);
 
     const alreadyBlendingOut =
       loco.hasStartedRecoveryBlend &&
@@ -604,36 +557,53 @@ export class BossUpperLowerBodyController {
         ? this.currentAction
         : null;
 
-    for (const a of this.actions.values()) {
-      if (a !== action && a !== prevNonLoco && !loco.locoActionSet.has(a)) {
-        a.stop();
-        a.setEffectiveWeight(0);
-      }
-    }
+    stopActionsExcept(this.actions.values(), action, prevNonLoco, loco.locoActionSet);
+    this.startCrossfadedClip(name, action, prevNonLoco, fadeDuration, loop, clampWhenFinished, timeScale);
 
-    action.stop();
-    action.reset();
-    action.enabled = true;
-    action.paused = false;
-    action.setLoop(loop, loop === THREE.LoopRepeat ? Infinity : 1);
-    action.clampWhenFinished = clampWhenFinished;
-    action.setEffectiveTimeScale(timeScale);
+    this.currentAction = action;
+    this.currentActionName = name;
+    this.currentUpperActionName = name;
+    this.currentLowerActionName = name;
+    return action;
+  }
 
-    if (prevNonLoco && prevNonLoco !== action) {
+  private startCrossfadedClip(
+    clipName: string,
+    action: THREE.AnimationAction,
+    prevAction: THREE.AnimationAction | null,
+    fadeDuration: number,
+    loop: THREE.AnimationActionLoopStyles,
+    clampWhenFinished: boolean,
+    timeScale: number,
+  ): void {
+    const loco = this.locomotion;
+    configureAction(action, {
+      stopFirst: true,
+      reset: true,
+      enabled: true,
+      paused: false,
+      loop,
+      clampWhenFinished,
+      timeScale,
+    });
+
+    if (prevAction && prevAction !== action) {
       loco.locomotionMasterWeight = 0;
+      loco.repositionCrossfadeWeight = 0;
       this.turnLayer.clearActiveWeights();
-      loco.outgoingAction = prevNonLoco;
+      loco.outgoingAction = prevAction;
       action.setEffectiveWeight(1.0);
-      prevNonLoco.crossFadeTo(action, fadeDuration, false);
+      prevAction.crossFadeTo(action, fadeDuration, false);
       action.play();
     } else {
       loco.outgoingAction = null;
-      action.setEffectiveWeight(1.0 - loco.locomotionMasterWeight);
+      const incomingWeight = Math.max(0.0, 1.0 - loco.locomotionMasterWeight - loco.repositionCrossfadeWeight);
+      action.setEffectiveWeight(incomingWeight);
       action.play();
     }
 
     if (this.kinematicController) {
-      this.kinematicController.playAction(name, action, {
+      this.kinematicController.playAction(clipName, action, {
         fadeDuration,
         loop,
         clampWhenFinished,
@@ -641,12 +611,6 @@ export class BossUpperLowerBodyController {
         skipMixerFade: true,
       });
     }
-
-    this.currentAction = action;
-    this.currentActionName = name;
-    this.currentUpperActionName = name;
-    this.currentLowerActionName = name;
-    return action;
   }
 
   public clearActiveAttackAction(): void {

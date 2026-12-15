@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { configureAction, startCrossfadedAction } from '../../utils/AnimationActionUtils';
 import { ModelLoader } from '../../utils/ModelLoader';
 import { splitClipByBodyPart } from '../../utils/AnimationSplitter';
 import type { KinematicCombatController } from '../../combat/KinematicCombatController';
@@ -105,43 +106,8 @@ export class PlayerDualLayerAnimator {
     const { upperAction, lowerAction, resolvedName } = this.findActionPair(name);
     if (!upperAction || !lowerAction) return { upper: null, lower: null };
 
-    // 1. Lower Body Action setup & crossfade
-    lowerAction.enabled = true;
-    lowerAction.setLoop(loop, loop === THREE.LoopRepeat ? Infinity : 1);
-    lowerAction.clampWhenFinished = clampWhenFinished;
-    lowerAction.setEffectiveTimeScale(timeScale);
-
-    if (this.lowerBodyAction && this.lowerBodyAction !== lowerAction) {
-      lowerAction.reset();
-      lowerAction.setEffectiveWeight(1.0);
-      this.lowerBodyAction.crossFadeTo(lowerAction, fadeDuration, false);
-      lowerAction.setEffectiveTimeScale(timeScale);
-      lowerAction.play();
-    } else if (forceRestart || !lowerAction.isRunning()) {
-      lowerAction.reset();
-      lowerAction.setEffectiveWeight(1.0);
-      if (fadeDuration > 0 && !forceRestart) lowerAction.fadeIn(fadeDuration);
-      lowerAction.play();
-    }
-
-    // 2. Upper Body Action setup & crossfade
-    upperAction.enabled = true;
-    upperAction.setLoop(loop, loop === THREE.LoopRepeat ? Infinity : 1);
-    upperAction.clampWhenFinished = clampWhenFinished;
-    upperAction.setEffectiveTimeScale(timeScale);
-
-    if (this.upperBodyAction && this.upperBodyAction !== upperAction) {
-      upperAction.reset();
-      upperAction.setEffectiveWeight(1.0);
-      this.upperBodyAction.crossFadeTo(upperAction, fadeDuration, false);
-      upperAction.setEffectiveTimeScale(timeScale);
-      upperAction.play();
-    } else if (forceRestart || !upperAction.isRunning()) {
-      upperAction.reset();
-      upperAction.setEffectiveWeight(1.0);
-      if (fadeDuration > 0 && !forceRestart) upperAction.fadeIn(fadeDuration);
-      upperAction.play();
-    }
+    startCrossfadedAction(lowerAction, this.lowerBodyAction, fadeDuration, loop, clampWhenFinished, timeScale, forceRestart);
+    startCrossfadedAction(upperAction, this.upperBodyAction, fadeDuration, loop, clampWhenFinished, timeScale, forceRestart);
 
     // Synchronize time across both layers
     upperAction.time = lowerAction.time;
@@ -169,20 +135,7 @@ export class PlayerDualLayerAnimator {
     const { upperAction, resolvedName } = this.findActionPair(name);
     if (!upperAction) return null;
 
-    upperAction.enabled = true;
-    upperAction.reset();
-    upperAction.setLoop(loop, loop === THREE.LoopRepeat ? Infinity : 1);
-    upperAction.clampWhenFinished = clampWhenFinished;
-    upperAction.setEffectiveTimeScale(timeScale);
-    upperAction.setEffectiveWeight(1.0);
-
-    if (this.upperBodyAction && this.upperBodyAction !== upperAction) {
-      this.upperBodyAction.crossFadeTo(upperAction, fadeDuration, false);
-      upperAction.setEffectiveTimeScale(timeScale);
-    } else if (fadeDuration > 0) {
-      upperAction.fadeIn(fadeDuration);
-    }
-    upperAction.play();
+    startCrossfadedAction(upperAction, this.upperBodyAction, fadeDuration, loop, clampWhenFinished, timeScale, true);
 
     this.upperBodyAction = upperAction;
     this.currentUpperActionName = resolvedName;
@@ -205,23 +158,7 @@ export class PlayerDualLayerAnimator {
     const { lowerAction, resolvedName } = this.findActionPair(name);
     if (!lowerAction) return null;
 
-    lowerAction.enabled = true;
-    lowerAction.setLoop(loop, loop === THREE.LoopRepeat ? Infinity : 1);
-    lowerAction.clampWhenFinished = clampWhenFinished;
-    lowerAction.setEffectiveTimeScale(timeScale);
-
-    if (this.lowerBodyAction && this.lowerBodyAction !== lowerAction) {
-      lowerAction.reset();
-      lowerAction.setEffectiveWeight(1.0);
-      this.lowerBodyAction.crossFadeTo(lowerAction, fadeDuration, false);
-      lowerAction.setEffectiveTimeScale(timeScale);
-      lowerAction.play();
-    } else if (!lowerAction.isRunning()) {
-      lowerAction.reset();
-      lowerAction.setEffectiveWeight(1.0);
-      if (fadeDuration > 0) lowerAction.fadeIn(fadeDuration);
-      lowerAction.play();
-    }
+    startCrossfadedAction(lowerAction, this.lowerBodyAction, fadeDuration, loop, clampWhenFinished, timeScale, false);
 
     this.lowerBodyAction = lowerAction;
     this.currentLowerActionName = resolvedName;
@@ -242,11 +179,13 @@ export class PlayerDualLayerAnimator {
     const { upperAction } = this.findActionPair(baseName);
 
     if (upperAction && this.upperBodyAction) {
-      upperAction.enabled = true;
-      upperAction.reset();
-      upperAction.setLoop(THREE.LoopRepeat, Infinity);
-      upperAction.clampWhenFinished = false;
-      upperAction.setEffectiveWeight(1.0);
+      configureAction(upperAction, {
+        enabled: true,
+        reset: true,
+        loop: THREE.LoopRepeat,
+        clampWhenFinished: false,
+        weight: 1.0,
+      });
       if (this.lowerBodyAction) {
         upperAction.timeScale = this.lowerBodyAction.timeScale;
         upperAction.time = this.lowerBodyAction.time;

@@ -38,27 +38,22 @@ export class MatchPrewarmer {
   public static prewarmPlayerMixer(player: PlayerCharacter): void {
     if (!player.mixer) return;
     const allActions: THREE.AnimationAction[] = [
-      ...player.upperActions.values(),
-      ...player.lowerActions.values(),
-      ...player.actions.values(),
+      ...player.animator.upperActions.values(),
+      ...player.animator.lowerActions.values(),
+      ...player.animator.actions.values(),
     ];
     MatchPrewarmer.prewarmMixerActions(player.mixer, allActions);
   }
 
   public static prewarmBossMixer(boss: BossCharacter): void {
     if (!boss.mixer) return;
-    const bossAny = boss as any;
-    if (bossAny.rawClips) {
-      for (const clip of bossAny.rawClips) {
-        bossAny.getAction?.(clip.name);
-      }
-    }
     const allActions: THREE.AnimationAction[] = [
-      ...boss.actions.values(),
-      ...boss.dodgeLowerActions.values(),
+      ...boss.bodyController.actions.values(),
+      ...boss.bodyController.repositionLayer.dodgeLowerActions.values(),
     ];
-    if (boss.turnLeftAction) allActions.push(boss.turnLeftAction);
-    if (boss.turnRightAction) allActions.push(boss.turnRightAction);
+    const { turnLeftAction, turnRightAction } = boss.bodyController.turnLayer;
+    if (turnLeftAction) allActions.push(turnLeftAction);
+    if (turnRightAction) allActions.push(turnRightAction);
     MatchPrewarmer.prewarmMixerActions(boss.mixer, allActions);
   }
 

@@ -1,45 +1,7 @@
 import * as THREE from 'three';
 import { BOSS_BLADE_TRAIL_CONFIG } from '../config/bossAttackConfig';
 
-export interface SlashArcOptions {
-  color?: number | string | THREE.Color;
-  coreColor?: number | string | THREE.Color;
-  innerRadius?: number;
-  outerRadius?: number;
-  arcAngle?: number; // radians
-  duration?: number; // seconds (0.15 - 0.25)
-  expansion?: number; // radial expansion factor
-  intensity?: number;
-}
-
-const ARC_VERTEX_SHADER = /* glsl */ `
-  uniform float uProgress;
-  uniform float uExpansion;
-  varying vec2 vUv;
-  varying vec3 vPosition;
-
-  void main() {
-    vUv = uv;
-    vec3 pos = position;
-    // Radial expansion as arc expands and dissipates
-    float expandFactor = 1.0 + uProgress * uExpansion;
-    pos.x *= expandFactor;
-    pos.z *= expandFactor;
-
-    vPosition = pos;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
-  }
-`;
-
-const ARC_FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uColor;
-  uniform vec3 uCoreColor;
-  uniform float uProgress;
-  uniform float uIntensity;
-  varying vec2 vUv;
-  varying vec3 vPosition;
-
-  // 2D Simplex Noise for dynamic slash energy turbulence
+const SIMPLEX_NOISE_2D_GLSL = /* glsl */ `
   vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
   vec2 mod289(vec2 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
   vec3 permute(vec3 x) { return mod289(((x * 34.0) + 1.0) * x); }
@@ -69,6 +31,36 @@ const ARC_FRAGMENT_SHADER = /* glsl */ `
     g.yz = a0.yz * x12.xz + h.yz * x12.yw;
     return 130.0 * dot(m, g);
   }
+`;
+
+const ARC_VERTEX_SHADER = /* glsl */ `
+  uniform float uProgress;
+  uniform float uExpansion;
+  varying vec2 vUv;
+  varying vec3 vPosition;
+
+  void main() {
+    vUv = uv;
+    vec3 pos = position;
+    // Radial expansion as arc expands and dissipates
+    float expandFactor = 1.0 + uProgress * uExpansion;
+    pos.x *= expandFactor;
+    pos.z *= expandFactor;
+
+    vPosition = pos;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+  }
+`;
+
+const ARC_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec3 uColor;
+  uniform vec3 uCoreColor;
+  uniform float uProgress;
+  uniform float uIntensity;
+  varying vec2 vUv;
+  varying vec3 vPosition;
+
+  ${SIMPLEX_NOISE_2D_GLSL}
 
   void main() {
     // vUv.x: along the curve (0.0 = tail, 1.0 = leading cutting blade)
@@ -268,32 +260,7 @@ const BLADE_TRAIL_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   varying vec2 vUv;
 
-  vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
-  vec2 mod289(vec2 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
-  vec3 permute(vec3 x) { return mod289(((x * 34.0) + 1.0) * x); }
-
-  float snoise(vec2 v) {
-    const vec4 C = vec4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
-    vec2 i = floor(v + dot(v, C.yy));
-    vec2 x0 = v - i + dot(i, C.xx);
-    vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
-    vec4 x12 = x0.xyxy + C.xxzz;
-    x12.xy -= i1;
-    i = mod289(i);
-    vec3 p = permute(permute(i.y + vec3(0.0, i1.y, 1.0)) + i.x + vec3(0.0, i1.x, 1.0));
-    vec3 m = max(0.5 - vec3(dot(x0, x0), dot(x12.xy, x12.xy), dot(x12.zw, x12.zw)), 0.0);
-    m = m * m;
-    m = m * m;
-    vec3 x = 2.0 * fract(p * C.www) - 1.0;
-    vec3 h = abs(x) - 0.5;
-    vec3 ox = floor(x + 0.5);
-    vec3 a0 = x - ox;
-    m *= 1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h);
-    vec3 g;
-    g.x = a0.x * x0.x + h.x * x0.y;
-    g.yz = a0.yz * x12.xz + h.yz * x12.yw;
-    return 130.0 * dot(m, g);
-  }
+  ${SIMPLEX_NOISE_2D_GLSL}
 
   void main() {
     // vUv.x: 0.0 = oldest tail, 1.0 = leading blade edge
@@ -346,6 +313,8 @@ export class DynamicWeaponTrail {
   private readonly positions: Float32Array;
   private readonly uvs: Float32Array;
   private readonly geometry: THREE.BufferGeometry;
+  private readonly posAttr: THREE.BufferAttribute;
+  private readonly uvAttr: THREE.BufferAttribute;
 
   private readonly tmpBase = new THREE.Vector3();
   private readonly tmpTip = new THREE.Vector3();
@@ -373,13 +342,13 @@ export class DynamicWeaponTrail {
       indices.push(i0, i1, i2, i2, i1, i3);
     }
 
-    const posAttr = new THREE.BufferAttribute(this.positions, 3);
-    posAttr.setUsage(THREE.DynamicDrawUsage);
-    const uvAttr = new THREE.BufferAttribute(this.uvs, 2);
-    uvAttr.setUsage(THREE.DynamicDrawUsage);
+    this.posAttr = new THREE.BufferAttribute(this.positions, 3);
+    this.posAttr.setUsage(THREE.DynamicDrawUsage);
+    this.uvAttr = new THREE.BufferAttribute(this.uvs, 2);
+    this.uvAttr.setUsage(THREE.DynamicDrawUsage);
 
-    this.geometry.setAttribute('position', posAttr);
-    this.geometry.setAttribute('uv', uvAttr);
+    this.geometry.setAttribute('position', this.posAttr);
+    this.geometry.setAttribute('uv', this.uvAttr);
     this.geometry.setIndex(indices);
     this.geometry.setDrawRange(0, 0);
 
@@ -487,7 +456,19 @@ export class DynamicWeaponTrail {
     const alreadyBuiltThisTick = this.rebuiltOnSample;
     this.rebuiltOnSample = false;
 
-    // Age samples and advance ringStart past expired oldest entries (ring stays chronological)
+    this.ageAndExpireSamples(delta);
+
+    if (!this.recording && this.advanceFadeOut(delta)) {
+      return;
+    }
+
+    if (this.geometryDirty && !alreadyBuiltThisTick) {
+      this.geometryDirty = false;
+      this.rebuildGeometry();
+    }
+  }
+
+  private ageAndExpireSamples(delta: number): void {
     let expiredFromFront = 0;
     for (let i = 0; i < this.sampleCount; i++) {
       const slot = this.rawSampleRing[(this.ringStart + i) % this.maxRawSamples];
@@ -501,24 +482,17 @@ export class DynamicWeaponTrail {
       this.sampleCount -= expiredFromFront;
       this.geometryDirty = true;
     }
+  }
 
-    if (!this.recording) {
-      this.fadeTimer += delta;
-      const opacity = Math.max(0, 1.0 - this.fadeTimer / this.fadeOutDuration);
-      this.material.uniforms.uOpacity.value = opacity;
-      if (opacity <= 0.005 || this.sampleCount < 2) {
-        this.reset();
-        return;
-      }
+  private advanceFadeOut(delta: number): boolean {
+    this.fadeTimer += delta;
+    const opacity = Math.max(0, 1.0 - this.fadeTimer / this.fadeOutDuration);
+    this.material.uniforms.uOpacity.value = opacity;
+    if (opacity <= 0.005 || this.sampleCount < 2) {
+      this.reset();
+      return true;
     }
-
-    if (this.geometryDirty && !alreadyBuiltThisTick) {
-      this.geometryDirty = false;
-      this.rebuildGeometry();
-    } else if (!alreadyBuiltThisTick && expiredFromFront > 0) {
-      this.geometryDirty = false;
-      this.rebuildGeometry();
-    }
+    return false;
   }
 
   private catmullRomPoint(
@@ -563,33 +537,38 @@ export class DynamicWeaponTrail {
         this.catmullRomPoint(s0.base, s1.base, s2.base, s3.base, t, this.tmpBase);
         this.catmullRomPoint(s0.tip, s1.tip, s2.tip, s3.tip, t, this.tmpTip);
 
-        const vOffset = pairCount * 6;
-        this.positions[vOffset] = this.tmpBase.x;
-        this.positions[vOffset + 1] = this.tmpBase.y;
-        this.positions[vOffset + 2] = this.tmpBase.z;
-        this.positions[vOffset + 3] = this.tmpTip.x;
-        this.positions[vOffset + 4] = this.tmpTip.y;
-        this.positions[vOffset + 5] = this.tmpTip.z;
-
-        const u = totalExpectedPairs > 1 ? pairCount / (totalExpectedPairs - 1) : 1.0;
-        const uvOffset = pairCount * 4;
-        this.uvs[uvOffset] = u;
-        this.uvs[uvOffset + 1] = 0.0;
-        this.uvs[uvOffset + 2] = u;
-        this.uvs[uvOffset + 3] = 1.0;
-
+        this.writeInterpolatedPair(pairCount, totalExpectedPairs);
         pairCount++;
       }
     }
 
-    const posAttr = this.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const uvAttr = this.geometry.getAttribute('uv') as THREE.BufferAttribute;
-    posAttr.clearUpdateRanges();
-    posAttr.addUpdateRange(0, pairCount * 6);
-    posAttr.needsUpdate = true;
-    uvAttr.clearUpdateRanges();
-    uvAttr.addUpdateRange(0, pairCount * 4);
-    uvAttr.needsUpdate = true;
+    this.commitPartialBufferUpload(pairCount);
+  }
+
+  private writeInterpolatedPair(pairCount: number, totalExpectedPairs: number): void {
+    const vOffset = pairCount * 6;
+    this.positions[vOffset] = this.tmpBase.x;
+    this.positions[vOffset + 1] = this.tmpBase.y;
+    this.positions[vOffset + 2] = this.tmpBase.z;
+    this.positions[vOffset + 3] = this.tmpTip.x;
+    this.positions[vOffset + 4] = this.tmpTip.y;
+    this.positions[vOffset + 5] = this.tmpTip.z;
+
+    const u = totalExpectedPairs > 1 ? pairCount / (totalExpectedPairs - 1) : 1.0;
+    const uvOffset = pairCount * 4;
+    this.uvs[uvOffset] = u;
+    this.uvs[uvOffset + 1] = 0.0;
+    this.uvs[uvOffset + 2] = u;
+    this.uvs[uvOffset + 3] = 1.0;
+  }
+
+  private commitPartialBufferUpload(pairCount: number): void {
+    this.posAttr.clearUpdateRanges();
+    this.posAttr.addUpdateRange(0, pairCount * 6);
+    this.posAttr.needsUpdate = true;
+    this.uvAttr.clearUpdateRanges();
+    this.uvAttr.addUpdateRange(0, pairCount * 4);
+    this.uvAttr.needsUpdate = true;
     this.geometry.setDrawRange(0, Math.max(0, (pairCount - 1) * 6));
   }
 

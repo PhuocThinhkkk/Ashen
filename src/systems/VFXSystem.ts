@@ -1,21 +1,6 @@
 import * as THREE from 'three';
 import { forwardFromYawXZ } from '../math/SpatialMath';
-import {
-  BatchedRenderer,
-  ParticleSystem,
-  ConeEmitter,
-  IntervalValue,
-  ConstantValue,
-  ConstantColor,
-  ColorOverLife,
-  Gradient,
-  SizeOverLife,
-  PiecewiseBezier,
-  Bezier,
-  RenderMode,
-  Vector3,
-  Vector4,
-} from 'three.quarks';
+import { BatchedRenderer, type IParticleSystem } from 'three.quarks';
 import {
   SlashArcInstance,
   DynamicWeaponTrail,
@@ -26,10 +11,12 @@ import { GroundSlamVFX } from '../vfx/GroundSlamVFX';
 import { SparkBurstVFX } from '../vfx/SparkBurstVFX';
 import { EstusHealVFX } from '../vfx/EstusHealVFX';
 import { RoarShockwaveVFX } from '../vfx/RoarShockwaveVFX';
+import { FootDustVFX } from '../vfx/FootDustVFX';
 import { VFXTextureFactory } from '../vfx/VFXTextureFactory';
 import { SettingsManager } from './SettingsManager';
 import type { ActiveVFXCounts } from './PerformanceProfiler';
 import { BOSS_BLADE_TRAIL_CONFIG } from '../config/bossAttackConfig';
+import { resolveSlashArcStyle } from '../config/vfx/vfxStyles.config';
 
 const _trailWorldPos = new THREE.Vector3();
 const _trailWorldQuat = new THREE.Quaternion();
@@ -50,6 +37,7 @@ export class VFXSystem {
   public readonly sparkVFX: SparkBurstVFX;
   public readonly estusHealVFX: EstusHealVFX;
   public readonly roarShockwaveVFX: RoarShockwaveVFX;
+  public readonly footDustVFX: FootDustVFX;
 
   // Slash Arc Ribbon Pool (static legacy arcs for remote/test hooks)
   private slashArcPool: SlashArcInstance[] = [];
@@ -63,29 +51,33 @@ export class VFXSystem {
   private readonly bladeTrailPoolSize = BOSS_BLADE_TRAIL_CONFIG.poolSize;
   private readonly activeOwnerTrails = new Map<string, DynamicWeaponTrail>();
 
-  // Foot Dust Kickup Pool (three.quarks)
-  private footDustPool: ParticleSystem[] = [];
-  private footDustIndex = 0;
-  private readonly footDustPoolSize = 6;
-  private footDustMaterial: THREE.MeshBasicMaterial;
+  // Pre-allocated diagnostics scratch & bound Map.forEach accumulator (zero hot-loop alloc)
+  private readonly activeCountsScratch: ActiveVFXCounts = {
+    slashArcs: 0,
+    sparks: 0,
+    decals: 0,
+    shockwaves: 0,
+    particles: 0,
+  };
+  private readonly accumulateParticleCount = (_batchIdx: number, system: IParticleSystem) => {
+    this.activeCountsScratch.particles += (system as unknown as { particleNum?: number }).particleNum ?? 0;
+  };
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    const texFactory = VFXTextureFactory.getInstance();
+    VFXTextureFactory.getInstance();
 
-    // 1. Initialize three.quarks BatchedRenderer
     this.batchRenderer = new BatchedRenderer();
     this.batchRenderer.frustumCulled = false;
     this.scene.add(this.batchRenderer);
 
-    // 2. Initialize Modular Sub-systems
     this.bloodVFX = new BloodBurstVFX(this.batchRenderer, this.scene);
     this.groundSlamVFX = new GroundSlamVFX(this.scene, this.batchRenderer);
     this.sparkVFX = new SparkBurstVFX(this.batchRenderer, this.scene);
     this.estusHealVFX = new EstusHealVFX(this.batchRenderer, this.scene);
     this.roarShockwaveVFX = new RoarShockwaveVFX(this.scene, this.batchRenderer);
+    this.footDustVFX = new FootDustVFX(this.batchRenderer, this.scene);
 
-    // 3. Initialize Elden Ring Sword Slash Arc Ribbon Pool + Dynamic Blade Trails
     this.slashGeometry = createSlashArcGeometry(0.7, 2.6, Math.PI * 0.8, 44, 4);
     for (let i = 0; i < this.slashArcPoolSize; i++) {
       const arc = new SlashArcInstance(this.slashGeometry);
@@ -96,65 +88,6 @@ export class VFXSystem {
       const trail = new DynamicWeaponTrail();
       this.scene.add(trail.mesh);
       this.bladeTrailPool.push(trail);
-    }
-
-    // 4. Initialize Foot Dust Kickup Pool with three.quarks
-    this.footDustMaterial = new THREE.MeshBasicMaterial({
-      map: texFactory.getSmokeTexture(),
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.NormalBlending,
-    });
-
-    for (let i = 0; i < this.footDustPoolSize; i++) {
-      const cone = new ConeEmitter({
-        radius: 0.12,
-        angle: 0.65,
-      });
-
-      const dustGradient = new Gradient(
-        [
-          [new Vector3(0.78, 0.70, 0.58), 0],
-          [new Vector3(0.48, 0.43, 0.35), 1],
-        ],
-        [
-          [0.75, 0],
-          [0.0, 1],
-        ],
-      );
-      const colorRamp = new ColorOverLife(dustGradient);
-
-      const sizeCurve = new SizeOverLife(
-        new PiecewiseBezier([[new Bezier(1.0, 1.6, 2.2, 2.8), 0]]),
-      );
-
-      const ps = new ParticleSystem({
-        duration: 0.4,
-        looping: false,
-        startLife: new IntervalValue(0.24, 0.38),
-        startSpeed: new IntervalValue(1.6, 3.4),
-        startSize: new IntervalValue(0.18, 0.34),
-        startColor: new ConstantColor(new Vector4(0.78, 0.70, 0.58, 0.75)),
-        emissionOverTime: new ConstantValue(0),
-        emissionBursts: [
-          {
-            time: 0,
-            count: new IntervalValue(10, 16),
-            cycle: 1,
-            interval: 0.01,
-            probability: 1,
-          },
-        ],
-        shape: cone,
-        material: this.footDustMaterial,
-        renderMode: RenderMode.BillBoard,
-        worldSpace: true,
-        behaviors: [colorRamp, sizeCurve],
-      });
-
-      this.batchRenderer.addSystem(ps);
-      this.scene.add(ps.emitter);
-      this.footDustPool.push(ps);
     }
   }
 
@@ -184,16 +117,12 @@ export class VFXSystem {
     this.estusHealVFX.reset();
     this.groundSlamVFX.reset();
     this.roarShockwaveVFX.reset();
-    for (let i = 0; i < this.footDustPool.length; i++) {
-      this.footDustPool[i].stop();
-      this.footDustPool[i].particles.length = 0;
-    }
-    this.footDustIndex = 0;
+    this.footDustVFX.reset();
     this.batchRenderer.update(0);
   }
 
   /**
-   * Returns live active count of all VFX subsystems for diagnostics profiler.
+   * Returns live active count of all VFX subsystems for diagnostics profiler (zero-alloc).
    */
   public getActiveCounts(): ActiveVFXCounts {
     let activeSlashArcs = 0;
@@ -204,20 +133,16 @@ export class VFXSystem {
       if (this.bladeTrailPool[i].active) activeSlashArcs++;
     }
 
-    let activeParticles = 0;
+    const out = this.activeCountsScratch;
+    out.slashArcs = activeSlashArcs;
+    out.sparks = this.sparkVFX.getActiveCount();
+    out.decals = this.groundSlamVFX.getActiveDecalCount();
+    out.shockwaves = this.groundSlamVFX.getActiveShockwaveCount();
+    out.particles = 0;
     if (this.batchRenderer && this.batchRenderer.systemToBatchIndex) {
-      for (const system of this.batchRenderer.systemToBatchIndex.keys()) {
-        activeParticles += (system as any).particleNum ?? 0;
-      }
+      this.batchRenderer.systemToBatchIndex.forEach(this.accumulateParticleCount);
     }
-
-    return {
-      slashArcs: activeSlashArcs,
-      sparks: this.sparkVFX.getActiveCount(),
-      decals: this.groundSlamVFX.getActiveDecalCount(),
-      shockwaves: this.groundSlamVFX.getActiveShockwaveCount(),
-      particles: activeParticles,
-    };
+    return out;
   }
 
   /**
@@ -272,15 +197,7 @@ export class VFXSystem {
    * using three.quarks GPU instanced particles.
    */
   public spawnFootDustKickup(position: THREE.Vector3, _count = 10): void {
-    if (!SettingsManager.getInstance().data.vfx.groundDust) return;
-
-    const ps = this.footDustPool[this.footDustIndex];
-    this.footDustIndex = (this.footDustIndex + 1) % this.footDustPoolSize;
-
-    ps.emitter.position.set(position.x, Math.max(0.04, position.y), position.z);
-    ps.emitter.rotation.set(-Math.PI / 2 + (Math.random() - 0.5) * 0.2, 0, 0);
-    ps.emitter.updateMatrixWorld(true);
-    ps.restart();
+    this.footDustVFX.emit(position);
   }
 
   /**
@@ -327,24 +244,12 @@ export class VFXSystem {
       .addScaledVector(_slashFwdScratch, isBoss ? 1.1 : 0.6);
     _slashOriginScratch.y += isBoss ? 1.4 : 1.0;
 
+    const style = resolveSlashArcStyle(attackName);
     const colorHex = isBoss ? 0xff4411 : (isHeavy ? 0xff1a1a : 0xffe066);
-    let scale = isBoss ? 1.9 : 1.2;
-    let duration = isHeavy ? 0.24 : 0.18;
+    const scale = (isBoss ? 1.9 : 1.2) * style.scaleMult;
+    const duration = style.durationOverride ?? (isHeavy ? 0.24 : 0.18);
     const expansion = isHeavy ? 0.32 : 0.22;
-
-    const nameLower = attackName.toLowerCase();
-    if (nameLower.includes('heavy') || nameLower.includes('downward') || nameLower.includes('jump')) {
-      _slashRotScratch.set(0.3, rotationY, Math.PI * 0.45);
-      scale *= 1.25;
-    } else if (nameLower.includes('360') || nameLower.includes('spin') || nameLower.includes('maelstrom')) {
-      _slashRotScratch.set(0, rotationY, 0);
-      scale *= 1.45;
-      duration = 0.28;
-    } else if (nameLower.includes('light2') || nameLower.includes('combo')) {
-      _slashRotScratch.set(-0.25, rotationY, -Math.PI * 0.18);
-    } else {
-      _slashRotScratch.set(0.08, rotationY, -0.05);
-    }
+    _slashRotScratch.set(style.rotX, rotationY, style.rotZ);
 
     this.spawnSlashArc(_slashOriginScratch, _slashRotScratch, scale, colorHex, duration, expansion, 2.6);
   }
@@ -495,13 +400,7 @@ export class VFXSystem {
     this.bladeTrailPool = [];
     this.activeOwnerTrails.clear();
 
-    for (const ps of this.footDustPool) {
-      this.batchRenderer.deleteSystem(ps);
-      if (ps.emitter.parent) ps.emitter.parent.remove(ps.emitter);
-    }
-    this.footDustPool = [];
-    this.footDustMaterial.dispose();
-
+    this.footDustVFX.dispose();
     this.bloodVFX.dispose();
     this.groundSlamVFX.dispose();
     this.roarShockwaveVFX.dispose();
