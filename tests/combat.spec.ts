@@ -13,7 +13,7 @@ test.describe('Soulslike Boss Fight Combat System', () => {
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await expect(page.locator('#game-canvas')).toBeVisible();
 
     // 1. Wait for game initialization
@@ -143,7 +143,7 @@ test.describe('Soulslike Boss Fight Combat System', () => {
   });
 
   test('displays YOU DIED screen on player defeat and resets with R', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
 
     // Trigger player defeat via test hooks
@@ -167,7 +167,7 @@ test.describe('Soulslike Boss Fight Combat System', () => {
   });
 
   test('displays LEGEND VANQUISHED screen on boss defeat', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
 
     // Trigger boss defeat via test hooks

@@ -86,7 +86,7 @@ export class NetworkManager {
   /**
    * Creates a new multiplayer 1v1 duel room and returns the 6-character room code.
    */
-  public async createRoom(modelId = 'knight'): Promise<string> {
+  public async createRoom(modelId = 'ashen_knight'): Promise<string> {
     this.leaveRoom();
     this.onStatusChange?.('ALLOCATING SANCTUARY CHAMBER...');
 
@@ -117,7 +117,7 @@ export class NetworkManager {
   /**
    * Joins an existing room via its 6-character invite code.
    */
-  public async joinRoom(roomCode: string, modelId = 'samurai'): Promise<boolean> {
+  public async joinRoom(roomCode: string, modelId = 'ashen_knight'): Promise<boolean> {
     this.leaveRoom();
     const cleanCode = roomCode.toUpperCase().trim();
     this.onStatusChange?.(`LOCATING CHAMBER ${cleanCode}...`);

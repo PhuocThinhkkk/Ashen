@@ -54,7 +54,7 @@ def inspect_single_file(file_path: Path):
         if any("mixamorig" in b.lower() for b in bone_names):
             archetype = "Mixamo Standard (mixamorig:...)"
         elif any("humanarmature" in arm.name.lower() or b in ("Palm.R", "PalmR") for b in bone_names):
-            archetype = "Player HumanArmature (Low-poly Knight/Samurai standard)"
+            archetype = "Player HumanArmature (Knight standard)"
         elif any(b in ("hand.R", "upper_arm.R_IK") for b in bone_names):
             archetype = "Boss Rig (Titan standard)"
         print(f"    Archetype: {archetype}")

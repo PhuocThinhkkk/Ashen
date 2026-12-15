@@ -5,7 +5,13 @@ import {
   type KinematicPhaseType,
 } from './KinematicData';
 import { ModelLoader } from '../utils/ModelLoader';
+import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
 import { BOSS_CONFIG } from '../entities/boss/BossAI';
+import { forwardFromYawXZ } from '../math/SpatialMath';
+
+const _kcForwardScratch = new THREE.Vector3();
+const _kcFallbackRootMotion = new THREE.Vector3();
+const _kcTriggerPosScratch = new THREE.Vector3();
 
 export interface KinematicEventCallbacks {
   onFootDust?: (pos: THREE.Vector3, count: number) => void;
@@ -38,7 +44,7 @@ export class KinematicCombatController {
   // Root Motion extraction
   public pendingRootMotionDelta = new THREE.Vector3();
   public currentDodgeHeight = 0;
-  private jumpTargetDistance = BOSS_CONFIG.impulses.jump;
+  private jumpTargetDistance: number = BOSS_CONFIG.impulses.jump;
   private dodgeTargetDistance = 5.0;
   private dodgeTargetHeight = 1.15;
   private readonly dodgeWorldDirection = new THREE.Vector3(0, 0, -1);
@@ -46,7 +52,8 @@ export class KinematicCombatController {
   // Internals
   public mixer: THREE.AnimationMixer;
   private currentAction: THREE.AnimationAction | null = null;
-  private firedTriggers = new Set<string>();
+  private vfxFiredMask = 0;
+  private audioFiredMask = 0;
   private prevTime = 0;
   private prevPhase: KinematicPhaseType | 'None' = 'None';
   private callbacks: KinematicEventCallbacks = {};
@@ -182,7 +189,8 @@ export class KinematicCombatController {
     this.currentPhase = nextConfig?.phases[0]?.type ?? 'None';
     this.prevPhase = 'None';
     this.prevTime = 0;
-    this.firedTriggers.clear();
+    this.vfxFiredMask = 0;
+    this.audioFiredMask = 0;
     this.isAttacking = false;
     this.isTrailActive = false;
     this.activeSwingIndex = -1;
@@ -211,7 +219,8 @@ export class KinematicCombatController {
     this.currentPhase = 'None';
     this.prevPhase = 'None';
     this.prevTime = 0;
-    this.firedTriggers.clear();
+    this.vfxFiredMask = 0;
+    this.audioFiredMask = 0;
     this.pendingRootMotionDelta.set(0, 0, 0);
     this.currentDodgeHeight = 0;
     this.jumpTargetDistance = BOSS_CONFIG.impulses.jump;
@@ -256,7 +265,8 @@ export class KinematicCombatController {
     // Detect loop wrap-around
     const prevAnimTime = time < this.prevTime ? 0 : this.prevTime;
     if (time < this.prevTime) {
-      this.firedTriggers.clear();
+      this.vfxFiredMask = 0;
+      this.audioFiredMask = 0;
     }
     this.prevTime = time;
 
@@ -268,7 +278,8 @@ export class KinematicCombatController {
     // Determine current phase
     if (cfg) {
       let activePhase: KinematicPhaseType = 'Recovery';
-      for (const p of cfg.phases) {
+      for (let i = 0; i < cfg.phases.length; i++) {
+        const p = cfg.phases[i];
         if (this.currentFrame >= p.startFrame && this.currentFrame <= p.endFrame) {
           activePhase = p.type;
           break;
@@ -279,12 +290,22 @@ export class KinematicCombatController {
 
       // 1. Precise Hitbox Toggle (supports single or multi-swing activeWindows)
       if (cfg.hitbox) {
-        const windows = cfg.hitbox.activeWindows ?? [
-          { startFrame: cfg.hitbox.activeStartFrame, endFrame: cfg.hitbox.activeEndFrame },
-        ];
-        const matchedIndex = windows.findIndex(
-          (w) => this.currentFrame >= w.startFrame && this.currentFrame <= w.endFrame,
-        );
+        let matchedIndex = -1;
+        const multiWindows = cfg.hitbox.activeWindows;
+        if (multiWindows) {
+          for (let i = 0; i < multiWindows.length; i++) {
+            const w = multiWindows[i];
+            if (this.currentFrame >= w.startFrame && this.currentFrame <= w.endFrame) {
+              matchedIndex = i;
+              break;
+            }
+          }
+        } else if (
+          this.currentFrame >= cfg.hitbox.activeStartFrame &&
+          this.currentFrame <= cfg.hitbox.activeEndFrame
+        ) {
+          matchedIndex = 0;
+        }
         this.isAttacking = matchedIndex !== -1;
         if (matchedIndex !== -1 && matchedIndex !== this.activeSwingIndex) {
           this.activeSwingIndex = matchedIndex;
@@ -298,50 +319,61 @@ export class KinematicCombatController {
       }
 
       // 1b. Continuous Blade Trail Window (tracks physical sword swing frames)
-      const trailWindows = cfg.vfx.weaponTrailWindows ?? (cfg.vfx.weaponTrailFrames ? [cfg.vfx.weaponTrailFrames] : []);
-      this.isTrailActive = trailWindows.some(
-        (tw) => this.currentFrame >= tw.startFrame && this.currentFrame <= tw.endFrame,
-      );
-
-      // 2. TimeScale-invariant analytical Root Motion Extraction for attack_jump & directional dodge jumps
-      // Evaluates cumulative displacement D(animTime) so movement tracks the airborne arc with zero skating
-      if (cfg.rootMotion.type === 'Root Motion' && cfg.id === 'attack_jump') {
-        const forward = new THREE.Vector3(
-          -Math.sin(characterFacingRotationY),
-          0,
-          -Math.cos(characterFacingRotationY),
-        ).normalize();
-
-        const deltaDist =
-          this.evalJumpDisplacement(time, cfg, this.jumpTargetDistance) -
-          this.evalJumpDisplacement(prevAnimTime, cfg, this.jumpTargetDistance);
-        if (deltaDist > 0) {
-          this.pendingRootMotionDelta.addScaledVector(forward, deltaDist);
+      let trailActive = false;
+      const multiTrails = cfg.vfx.weaponTrailWindows;
+      if (multiTrails) {
+        for (let i = 0; i < multiTrails.length; i++) {
+          const tw = multiTrails[i];
+          if (this.currentFrame >= tw.startFrame && this.currentFrame <= tw.endFrame) {
+            trailActive = true;
+            break;
+          }
         }
-      } else if (cfg.rootMotion.type === 'Root Motion' && cfg.id === 'attack_slide') {
-        const forward = new THREE.Vector3(
-          -Math.sin(characterFacingRotationY),
-          0,
-          -Math.cos(characterFacingRotationY),
-        ).normalize();
+      } else if (cfg.vfx.weaponTrailFrames) {
+        const tw = cfg.vfx.weaponTrailFrames;
+        trailActive = this.currentFrame >= tw.startFrame && this.currentFrame <= tw.endFrame;
+      }
+      this.isTrailActive = trailActive;
 
-        const deltaDist =
-          this.evalSlideDisplacement(time, cfg, 4.8) -
-          this.evalSlideDisplacement(prevAnimTime, cfg, 4.8);
-        if (deltaDist > 0) {
-          this.pendingRootMotionDelta.addScaledVector(forward, deltaDist);
+      // 2. TimeScale-invariant analytical Root Motion Extraction driven by config curve descriptor
+      // Evaluates cumulative displacement D(animTime) so movement tracks the airborne/slide arc with zero skating
+      const curve = cfg.rootMotion.type === 'Root Motion' ? (cfg.rootMotion.curve ?? 'none') : 'none';
+      switch (curve) {
+        case 'jumpLeap': {
+          forwardFromYawXZ(characterFacingRotationY, _kcForwardScratch);
+          const deltaDist =
+            this.evalJumpDisplacement(time, cfg, this.jumpTargetDistance) -
+            this.evalJumpDisplacement(prevAnimTime, cfg, this.jumpTargetDistance);
+          if (deltaDist > 0) {
+            this.pendingRootMotionDelta.addScaledVector(_kcForwardScratch, deltaDist);
+          }
+          this.currentDodgeHeight = 0;
+          break;
         }
-        this.currentDodgeHeight = 0;
-      } else if (cfg.rootMotion.type === 'Root Motion' && cfg.id.startsWith('dodge_')) {
-        const deltaDist =
-          this.evalDodgeDisplacement(time, cfg, this.dodgeTargetDistance) -
-          this.evalDodgeDisplacement(prevAnimTime, cfg, this.dodgeTargetDistance);
-        if (deltaDist > 0) {
-          this.pendingRootMotionDelta.addScaledVector(this.dodgeWorldDirection, deltaDist);
+        case 'slideSineOut': {
+          forwardFromYawXZ(characterFacingRotationY, _kcForwardScratch);
+          const deltaDist =
+            this.evalSlideDisplacement(time, cfg, BOSS_ATTACK_CONFIG.slide.distance) -
+            this.evalSlideDisplacement(prevAnimTime, cfg, BOSS_ATTACK_CONFIG.slide.distance);
+          if (deltaDist > 0) {
+            this.pendingRootMotionDelta.addScaledVector(_kcForwardScratch, deltaDist);
+          }
+          this.currentDodgeHeight = 0;
+          break;
         }
-        this.currentDodgeHeight = this.evalDodgeHeight(time, cfg, this.dodgeTargetHeight);
-      } else {
-        this.currentDodgeHeight = 0;
+        case 'dodgeHop': {
+          const deltaDist =
+            this.evalDodgeDisplacement(time, cfg, this.dodgeTargetDistance) -
+            this.evalDodgeDisplacement(prevAnimTime, cfg, this.dodgeTargetDistance);
+          if (deltaDist > 0) {
+            this.pendingRootMotionDelta.addScaledVector(this.dodgeWorldDirection, deltaDist);
+          }
+          this.currentDodgeHeight = this.evalDodgeHeight(time, cfg, this.dodgeTargetHeight);
+          break;
+        }
+        default:
+          this.currentDodgeHeight = 0;
+          break;
       }
 
       // 3. VFX Triggers
@@ -356,13 +388,23 @@ export class KinematicCombatController {
    * Computes deterministic cumulative forward travel (in meters) at clip timestamp animTimeSec
    * for attack_jump, normalized to BOSS_CONFIG.impulses.jump so Phase 1 and Phase 2 match identically.
    */
+  private findPhase(
+    cfg: KinematicActionConfig,
+    type: KinematicPhaseType,
+  ): KinematicActionConfig['phases'][number] | undefined {
+    for (let i = 0; i < cfg.phases.length; i++) {
+      if (cfg.phases[i].type === type) return cfg.phases[i];
+    }
+    return undefined;
+  }
+
   private evalJumpDisplacement(
     animTimeSec: number,
     cfg: KinematicActionConfig,
-    targetDistance = BOSS_CONFIG.impulses.jump,
+    targetDistance: number = BOSS_CONFIG.impulses.jump,
   ): number {
-    const windupPhase = cfg.phases.find((p) => p.type === 'Windup');
-    const airbornePhase = cfg.phases.find((p) => p.type === 'Airborne');
+    const windupPhase = this.findPhase(cfg, 'Windup');
+    const airbornePhase = this.findPhase(cfg, 'Airborne');
     const fps = cfg.fps || 60;
 
     const runStartT = (15 - 1) / fps;
@@ -397,11 +439,11 @@ export class KinematicCombatController {
   public evalSlideDisplacement(
     animTimeSec: number,
     cfg?: KinematicActionConfig,
-    targetDistance = 4.8,
+    targetDistance: number = BOSS_ATTACK_CONFIG.slide.distance,
   ): number {
     const fps = cfg?.fps || 60;
-    const startT = 4 / fps;
-    const endT = 44 / fps;
+    const startT = BOSS_ATTACK_CONFIG.slide.displacementStartFrame / fps;
+    const endT = BOSS_ATTACK_CONFIG.slide.displacementEndFrame / fps;
     const dur = Math.max(1e-4, endT - startT);
     const u = THREE.MathUtils.clamp((animTimeSec - startT) / dur, 0, 1);
     const progress = Math.sin(u * (Math.PI / 2));
@@ -417,7 +459,7 @@ export class KinematicCombatController {
     cfg: KinematicActionConfig,
     targetDistance: number,
   ): number {
-    const airbornePhase = cfg.phases.find((p) => p.type === 'Airborne');
+    const airbornePhase = this.findPhase(cfg, 'Airborne');
     const fps = cfg.fps || 60;
     const airStartT = airbornePhase ? (airbornePhase.startFrame - 1) / fps : 0.12;
     const airEndT = airbornePhase ? (airbornePhase.endFrame - 1) / fps : Math.max(airStartT + 0.15, cfg.duration * 0.72);
@@ -436,7 +478,7 @@ export class KinematicCombatController {
     cfg: KinematicActionConfig,
     peakHeight: number,
   ): number {
-    const airbornePhase = cfg.phases.find((p) => p.type === 'Airborne');
+    const airbornePhase = this.findPhase(cfg, 'Airborne');
     const fps = cfg.fps || 60;
     const airStartT = airbornePhase ? (airbornePhase.startFrame - 1) / fps : 0.12;
     const airEndT = airbornePhase ? (airbornePhase.endFrame - 1) / fps : Math.max(airStartT + 0.15, cfg.duration * 0.72);
@@ -452,7 +494,7 @@ export class KinematicCombatController {
    */
   public getAirborneProgress(): number {
     if (!this.currentConfig || this.currentPhase !== 'Airborne') return -1;
-    const airbornePhase = this.currentConfig.phases.find((p) => p.type === 'Airborne');
+    const airbornePhase = this.findPhase(this.currentConfig, 'Airborne');
     if (!airbornePhase) return -1;
     const span = Math.max(1, airbornePhase.endFrame - airbornePhase.startFrame);
     return THREE.MathUtils.clamp((this.currentFrame - airbornePhase.startFrame) / span, 0, 1);
@@ -461,71 +503,65 @@ export class KinematicCombatController {
   /**
    * Consumes and clears any accumulated root motion displacement for this tick.
    */
-  public consumeRootMotionDelta(target: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  public consumeRootMotionDelta(target: THREE.Vector3 = _kcFallbackRootMotion): THREE.Vector3 {
     target.copy(this.pendingRootMotionDelta);
     this.pendingRootMotionDelta.set(0, 0, 0);
     return target;
   }
 
   private checkVfxTriggers(cfg: KinematicActionConfig): void {
-    // A. Landing dust triggers (on Airborne -> Impact or Recovery transition)
+    // Bitmask allocation: bit 0 = airborne landing dust, bit 1 = peak sparks, bit 2 = weapon trail, bits 8..30 = landingDustFrames[i]
     const landedThisFrame =
-      (this.prevPhase === 'Airborne' && (this.currentPhase === 'Impact' || this.currentPhase === 'Recovery'));
+      this.prevPhase === 'Airborne' && (this.currentPhase === 'Impact' || this.currentPhase === 'Recovery');
 
-    if (cfg.vfx.landingDustFrames) {
-      for (const ldf of cfg.vfx.landingDustFrames) {
-        const key = `vfx_dust_${ldf.frame}`;
-        if (!this.firedTriggers.has(key) && (this.currentFrame >= ldf.frame || landedThisFrame)) {
-          this.firedTriggers.add(key);
+    const dustFrames = cfg.vfx.landingDustFrames;
+    if (dustFrames) {
+      for (let i = 0; i < dustFrames.length && i < 23; i++) {
+        const ldf = dustFrames[i];
+        const bit = 1 << (8 + i);
+        if ((this.vfxFiredMask & bit) === 0 && (this.currentFrame >= ldf.frame || landedThisFrame)) {
+          this.vfxFiredMask |= bit;
 
-          for (const boneName of ldf.bones) {
-            const bone = this.getBoneByName(boneName);
+          for (let j = 0; j < ldf.bones.length; j++) {
+            const bone = this.getBoneByName(ldf.bones[j]);
             if (bone) {
-              const pos = new THREE.Vector3();
-              bone.getWorldPosition(pos);
-              pos.y = 0; // Dust at ground plane
-              this.callbacks.onFootDust?.(pos, 12);
+              bone.getWorldPosition(_kcTriggerPosScratch);
+              _kcTriggerPosScratch.y = 0; // Dust at ground plane
+              this.callbacks.onFootDust?.(_kcTriggerPosScratch, 12);
             }
           }
         }
       }
-    } else if (landedThisFrame && !this.firedTriggers.has('vfx_dust_airborne_landing')) {
-      this.firedTriggers.add('vfx_dust_airborne_landing');
+    } else if (landedThisFrame && (this.vfxFiredMask & 1) === 0) {
+      this.vfxFiredMask |= 1;
       if (this.leftFootBone) {
-        const p = new THREE.Vector3();
-        this.leftFootBone.getWorldPosition(p);
-        p.y = 0;
-        this.callbacks.onFootDust?.(p, 10);
+        this.leftFootBone.getWorldPosition(_kcTriggerPosScratch);
+        _kcTriggerPosScratch.y = 0;
+        this.callbacks.onFootDust?.(_kcTriggerPosScratch, 10);
       }
       if (this.rightFootBone) {
-        const p = new THREE.Vector3();
-        this.rightFootBone.getWorldPosition(p);
-        p.y = 0;
-        this.callbacks.onFootDust?.(p, 10);
+        this.rightFootBone.getWorldPosition(_kcTriggerPosScratch);
+        _kcTriggerPosScratch.y = 0;
+        this.callbacks.onFootDust?.(_kcTriggerPosScratch, 10);
       }
     }
 
     // B. Peak Velocity Sparks
-    if (cfg.vfx.peakSparksFrame) {
-      const key = `vfx_sparks_${cfg.vfx.peakSparksFrame}`;
-      if (!this.firedTriggers.has(key) && this.currentFrame >= cfg.vfx.peakSparksFrame) {
-        this.firedTriggers.add(key);
-        const bone = this.getBoneByName(cfg.vfx.peakSparksBone || 'mixamorig:RightHand') || this.rightHandBone;
-        if (bone) {
-          const pos = new THREE.Vector3();
-          bone.getWorldPosition(pos);
-          const isHeavy = cfg.hitbox?.peakVelocityMs ? cfg.hitbox.peakVelocityMs > 12.0 : false;
-          this.callbacks.onPeakSparks?.(pos, cfg.vfx.peakSparksCount ?? 20, isHeavy);
-        }
+    if (cfg.vfx.peakSparksFrame && (this.vfxFiredMask & 2) === 0 && this.currentFrame >= cfg.vfx.peakSparksFrame) {
+      this.vfxFiredMask |= 2;
+      const bone = this.getBoneByName(cfg.vfx.peakSparksBone || 'mixamorig:RightHand') || this.rightHandBone;
+      if (bone) {
+        bone.getWorldPosition(_kcTriggerPosScratch);
+        const isHeavy = cfg.hitbox?.peakVelocityMs ? cfg.hitbox.peakVelocityMs > 12.0 : false;
+        this.callbacks.onPeakSparks?.(_kcTriggerPosScratch, cfg.vfx.peakSparksCount ?? 20, isHeavy);
       }
     }
 
     // C. Weapon Trail
     if (cfg.vfx.weaponTrailFrames) {
       const { startFrame, endFrame, bone } = cfg.vfx.weaponTrailFrames;
-      const key = `vfx_trail_${startFrame}`;
-      if (!this.firedTriggers.has(key) && this.currentFrame >= startFrame && this.currentFrame <= endFrame) {
-        this.firedTriggers.add(key);
+      if ((this.vfxFiredMask & 4) === 0 && this.currentFrame >= startFrame && this.currentFrame <= endFrame) {
+        this.vfxFiredMask |= 4;
         const trailBone = this.getBoneByName(bone) || this.rightHandBone;
         if (trailBone) {
           const duration = (endFrame - startFrame + 1) / 60;
@@ -536,43 +572,48 @@ export class KinematicCombatController {
   }
 
   private checkAudioTriggers(cfg: KinematicActionConfig): void {
-    // Peak swoosh
-    if (cfg.audio.peakSwooshFrame) {
-      const key = `audio_swoosh_${cfg.audio.peakSwooshFrame}`;
-      if (!this.firedTriggers.has(key) && this.currentFrame >= cfg.audio.peakSwooshFrame) {
-        this.firedTriggers.add(key);
-        this.callbacks.onPeakSwoosh?.(
-          cfg.audio.peakSwooshFreq ?? 380,
-          cfg.audio.peakSwooshDuration ?? 0.16,
-          cfg.hitbox ? cfg.hitbox.peakVelocityMs > 12 : false,
-        );
-      }
+    // Bitmask allocation: bit 0 = peak swoosh, bit 1 = peak impact, bit 2 = landing thud, bits 8..30 = footstepFrames[i]
+    if (
+      cfg.audio.peakSwooshFrame &&
+      (this.audioFiredMask & 1) === 0 &&
+      this.currentFrame >= cfg.audio.peakSwooshFrame
+    ) {
+      this.audioFiredMask |= 1;
+      this.callbacks.onPeakSwoosh?.(
+        cfg.audio.peakSwooshFreq ?? 380,
+        cfg.audio.peakSwooshDuration ?? 0.16,
+        cfg.hitbox ? cfg.hitbox.peakVelocityMs > 12 : false,
+      );
     }
 
     // Peak impact
-    if (cfg.audio.peakImpactFrame) {
-      const key = `audio_impact_${cfg.audio.peakImpactFrame}`;
-      if (!this.firedTriggers.has(key) && this.currentFrame >= cfg.audio.peakImpactFrame) {
-        this.firedTriggers.add(key);
-        this.callbacks.onPeakImpact?.(cfg.audio.peakImpactHeavy ?? false);
+    if (
+      cfg.audio.peakImpactFrame &&
+      (this.audioFiredMask & 2) === 0 &&
+      this.currentFrame >= cfg.audio.peakImpactFrame
+    ) {
+      this.audioFiredMask |= 2;
+      this.callbacks.onPeakImpact?.(cfg.audio.peakImpactHeavy ?? false);
 
-        if (cfg.id === 'attack_jump') {
-          const slamPos = new THREE.Vector3();
-          if (this.rightHandBone) {
-            this.rightHandBone.getWorldPosition(slamPos);
-          }
-          slamPos.y = 0;
-          this.callbacks.onGroundSlam?.(slamPos);
+      if (cfg.audio.triggersGroundSlam) {
+        if (this.rightHandBone) {
+          this.rightHandBone.getWorldPosition(_kcTriggerPosScratch);
+        } else {
+          _kcTriggerPosScratch.set(0, 0, 0);
         }
+        _kcTriggerPosScratch.y = 0;
+        this.callbacks.onGroundSlam?.(_kcTriggerPosScratch);
       }
     }
 
     // Footsteps
-    if (cfg.audio.footstepFrames) {
-      for (const fs of cfg.audio.footstepFrames) {
-        const key = `audio_footstep_${fs.frame}_${fs.bone}`;
-        if (!this.firedTriggers.has(key) && this.currentFrame >= fs.frame) {
-          this.firedTriggers.add(key);
+    const footsteps = cfg.audio.footstepFrames;
+    if (footsteps) {
+      for (let i = 0; i < footsteps.length && i < 23; i++) {
+        const fs = footsteps[i];
+        const bit = 1 << (8 + i);
+        if ((this.audioFiredMask & bit) === 0 && this.currentFrame >= fs.frame) {
+          this.audioFiredMask |= bit;
           this.callbacks.onFootstep?.(fs.heavy ?? false);
         }
       }
@@ -582,9 +623,9 @@ export class KinematicCombatController {
     if (
       this.prevPhase === 'Airborne' &&
       (this.currentPhase === 'Impact' || this.currentPhase === 'Recovery') &&
-      !this.firedTriggers.has('audio_landing_thud')
+      (this.audioFiredMask & 4) === 0
     ) {
-      this.firedTriggers.add('audio_landing_thud');
+      this.audioFiredMask |= 4;
       this.callbacks.onLandingThud?.(false);
     }
   }

@@ -1,5 +1,9 @@
 import * as THREE from 'three';
+import { clampCircleXZ } from '../math/SpatialMath';
 import { SettingsManager } from '../systems/SettingsManager';
+import { getAssetUrl } from '../utils/assetPath';
+import { createCanvasOrDataTexture } from '../utils/ProceduralTextureUtils';
+import { applyFloorWeatheringColors, loadGothicArenaEnvironment } from './ArenaEnvironmentLoader';
 
 export interface ArenaConfig {
   radius: number;
@@ -9,46 +13,101 @@ export interface ArenaConfig {
  * Open flat plain arena designed for clean VFX visibility and unobstructed combat.
  * Replaces high raised dais and pillars with an expansive grounded terrain.
  */
+const DUST_VERTEX_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uPointSize;
+  void main() {
+    vec3 pos = position;
+    pos.y = 0.2 + mod(pos.y - 0.2 + uTime * 0.35, 4.3);
+    vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+    gl_PointSize = uPointSize * (300.0 / max(1.0, -mvPosition.z));
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`;
+
+const DUST_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  void main() {
+    vec2 c = gl_PointCoord - vec2(0.5);
+    float d2 = dot(c, c);
+    if (d2 > 0.25) discard;
+    float alpha = (1.0 - d2 * 4.0) * uOpacity;
+    gl_FragColor = vec4(uColor, alpha);
+  }
+`;
+
 export class Arena {
   public readonly group = new THREE.Group();
   public readonly radius: number;
   public floorMesh!: THREE.Mesh;
   public wallMesh!: THREE.Mesh;
   private readonly particleSystem: THREE.Points;
-  private floorTexture?: THREE.CanvasTexture;
-  private floorNormal?: THREE.CanvasTexture;
+  private dustMaterial!: THREE.ShaderMaterial;
+  private floorTexture?: THREE.Texture;
+  private floorNormal?: THREE.Texture;
+  private floorRoughness?: THREE.Texture;
 
   constructor(config: ArenaConfig = { radius: 21.0 }) {
     this.radius = config.radius;
     this.buildFlatPlain();
+    loadGothicArenaEnvironment(this.group, this.floorMesh, this.radius + 0.55);
     this.particleSystem = this.buildAmbientDust();
     this.group.add(this.particleSystem);
   }
 
   private buildFlatPlain(): void {
-    // 1. Procedural Earthy Ground Texture
-    this.floorTexture = this.createPlainTexture();
-    this.floorNormal = this.createPlainNormal();
+    // 1. Poly Haven CC0 1K Flagstone Courtyard PBR Textures (with Node fallback)
+    if (typeof window !== 'undefined') {
+      const texLoader = new THREE.TextureLoader();
+      this.floorTexture = texLoader.load(getAssetUrl('assets/environment/textures/floor_albedo.jpg'));
+      this.floorTexture.colorSpace = THREE.SRGBColorSpace;
+      this.floorNormal = texLoader.load(getAssetUrl('assets/environment/textures/floor_normal.jpg'));
+      this.floorNormal.colorSpace = THREE.NoColorSpace;
+      this.floorRoughness = texLoader.load(getAssetUrl('assets/environment/textures/floor_roughness.jpg'));
+      this.floorRoughness.colorSpace = THREE.NoColorSpace;
+    } else {
+      this.floorTexture = this.createPlainTexture();
+      this.floorNormal = this.createPlainNormal();
+      this.floorRoughness = this.createPlainRoughness();
+    }
 
     this.floorTexture.wrapS = THREE.RepeatWrapping;
     this.floorTexture.wrapT = THREE.RepeatWrapping;
-    this.floorTexture.repeat.set(24, 24);
+    this.floorTexture.repeat.set(9, 9);
 
     this.floorNormal.wrapS = THREE.RepeatWrapping;
     this.floorNormal.wrapT = THREE.RepeatWrapping;
-    this.floorNormal.repeat.set(24, 24);
+    this.floorNormal.repeat.set(9, 9);
 
-    // Wide flat plain ground at y = 0
-    const floorGeo = new THREE.PlaneGeometry(120, 120, 2, 2);
+    this.floorRoughness.wrapS = THREE.RepeatWrapping;
+    this.floorRoughness.wrapT = THREE.RepeatWrapping;
+    this.floorRoughness.repeat.set(9, 9);
+
+    // Circular high-altitude floating stone platform at y = 0 (exposes cliff drop-off beyond r = 21.55m)
+    // Radial segments allow subtle world-space ash/soot vertex-color weathering to break up tiling
+    const floorRadius = this.radius + 0.55;
+    const floorGeo = new THREE.RingGeometry(0.001, floorRadius, 64, 14);
     floorGeo.rotateX(-Math.PI / 2);
 
+    const posAttr = floorGeo.attributes.position as THREE.BufferAttribute;
+    const uvAttr = floorGeo.attributes.uv as THREE.BufferAttribute;
+    const invDiam = 1.0 / (floorRadius * 2.0);
+    for (let i = 0; i < posAttr.count; i++) {
+      uvAttr.setXY(i, posAttr.getX(i) * invDiam + 0.5, posAttr.getZ(i) * invDiam + 0.5);
+    }
+    applyFloorWeatheringColors(floorGeo, floorRadius);
+
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x463f35,
-      roughness: 0.92,
-      metalness: 0.04,
+      color: 0x7c8699,
+      roughness: 0.94,
+      metalness: 0.02,
+      envMapIntensity: 0.08,
+      vertexColors: true,
       map: this.floorTexture,
       normalMap: this.floorNormal,
-      normalScale: new THREE.Vector2(0.5, 0.5),
+      normalScale: new THREE.Vector2(0.36, 0.36),
+      roughnessMap: this.floorRoughness,
     });
 
     const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -56,20 +115,6 @@ export class Arena {
     floor.receiveShadow = true;
     this.floorMesh = floor;
     this.group.add(floor);
-
-    // Subtle arena boundary ring (flat on floor, visually marking the combat zone)
-    const boundaryGeo = new THREE.RingGeometry(this.radius - 0.15, this.radius + 0.15, 64);
-    boundaryGeo.rotateX(-Math.PI / 2);
-    const boundaryMat = new THREE.MeshBasicMaterial({
-      color: 0x6e604d,
-      transparent: true,
-      opacity: 0.35,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const boundary = new THREE.Mesh(boundaryGeo, boundaryMat);
-    boundary.position.y = 0.01;
-    this.group.add(boundary);
 
     // Invisible perimeter cylinder wall for raycast obstacle/boundary collision detection
     const wallGeo = new THREE.CylinderGeometry(this.radius, this.radius, 12, 64, 1, true);
@@ -102,32 +147,30 @@ export class Arena {
 
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
 
-    const mat = new THREE.PointsMaterial({
-      color: 0xd4a373,
-      size: 0.06,
+    this.dustMaterial = new THREE.ShaderMaterial({
+      vertexShader: DUST_VERTEX_SHADER,
+      fragmentShader: DUST_FRAGMENT_SHADER,
+      uniforms: {
+        uTime: { value: 0 },
+        uPointSize: { value: 0.06 },
+        uColor: { value: new THREE.Color(0xd4a373) },
+        uOpacity: { value: 0.35 },
+      },
       transparent: true,
-      opacity: 0.35,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
-    return new THREE.Points(geo, mat);
+    return new THREE.Points(geo, this.dustMaterial);
   }
 
-  public update(delta: number, _elapsed: number): void {
+  public update(_delta: number, elapsed: number): void {
     const arenaDustEnabled = SettingsManager.getInstance().data.vfx.arenaDust;
     this.particleSystem.visible = arenaDustEnabled;
 
     if (arenaDustEnabled) {
-      const posAttr = this.particleSystem.geometry.attributes.position as THREE.BufferAttribute;
-      const array = posAttr.array as Float32Array;
-      for (let i = 0; i < array.length; i += 3) {
-        array[i + 1] += delta * 0.35;
-        if (array[i + 1] > 4.5) {
-          array[i + 1] = 0.2;
-        }
-      }
-      posAttr.needsUpdate = true;
+      // Animate ambient dust on GPU via uniform — zero CPU loop and zero buffer uploads
+      this.dustMaterial.uniforms.uTime.value = elapsed;
     }
   }
 
@@ -138,20 +181,12 @@ export class Arena {
    * @returns True if position breached arena perimeter and was clamped, false if within bounds.
    */
   public clampToArena(position: THREE.Vector3, entityRadius = 0.6): boolean {
-    const maxR = this.radius - entityRadius - 0.5;
-    const distSq = position.x * position.x + position.z * position.z;
-    if (distSq > maxR * maxR) {
-      const dist = Math.sqrt(distSq);
-      position.x = (position.x / dist) * maxR;
-      position.z = (position.z / dist) * maxR;
-      return true;
-    }
-    return false;
+    return clampCircleXZ(position, this.radius - entityRadius - 0.5);
   }
 
   private createPlainTexture(): THREE.CanvasTexture {
     if (typeof document === 'undefined') {
-      const data = new Uint8Array([70, 63, 53, 255]);
+      const data = new Uint8Array([43, 39, 33, 255]);
       return new THREE.DataTexture(data, 1, 1) as unknown as THREE.CanvasTexture;
     }
 
@@ -160,18 +195,18 @@ export class Arena {
     canvas.height = 512;
     const ctx = canvas.getContext('2d')!;
 
-    // Base earthy dirt & stone tone
-    ctx.fillStyle = '#3a332a';
+    // Dark volcanic ash & weathered stone base (~38% darker)
+    ctx.fillStyle = '#24201a';
     ctx.fillRect(0, 0, 512, 512);
 
-    // Natural soil & rock speckling
+    // Natural dark ash & rock speckling
     for (let i = 0; i < 3000; i++) {
       const px = Math.random() * 512;
       const py = Math.random() * 512;
-      const shade = Math.floor(Math.random() * 30 - 15);
-      const r = Math.min(255, Math.max(0, 65 + shade));
-      const g = Math.min(255, Math.max(0, 58 + shade));
-      const b = Math.min(255, Math.max(0, 48 + shade));
+      const shade = Math.floor(Math.random() * 18 - 9);
+      const r = Math.min(255, Math.max(0, 40 + shade));
+      const g = Math.min(255, Math.max(0, 36 + shade));
+      const b = Math.min(255, Math.max(0, 30 + shade));
       const radius = 1 + Math.random() * 2.5;
 
       ctx.fillStyle = `rgb(${r},${g},${b})`;
@@ -180,47 +215,68 @@ export class Arena {
       ctx.fill();
     }
 
-    // Coarse gravel grains
+    // Coarse dark gravel grains
     for (let i = 0; i < 1500; i++) {
       const px = Math.random() * 512;
       const py = Math.random() * 512;
-      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(90, 80, 68, 0.4)' : 'rgba(25, 20, 15, 0.5)';
+      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(56, 50, 42, 0.4)' : 'rgba(16, 13, 10, 0.5)';
       ctx.fillRect(px, py, 2, 2);
     }
 
     const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
-  private createPlainNormal(): THREE.CanvasTexture {
-    if (typeof document === 'undefined') {
-      const data = new Uint8Array([128, 128, 255, 255]);
-      return new THREE.DataTexture(data, 1, 1) as unknown as THREE.CanvasTexture;
-    }
+  private createPlainRoughness(): THREE.Texture {
+    return createCanvasOrDataTexture(
+      256,
+      256,
+      (ctx) => {
+        ctx.fillStyle = 'rgb(229,229,229)';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 2400; i++) {
+          const v = Math.floor(217 + Math.random() * 26);
+          ctx.fillStyle = `rgb(${v},${v},${v})`;
+          ctx.fillRect(Math.random() * 256, Math.random() * 256, 1, 1);
+        }
+      },
+      [229, 229, 229, 255],
+      { colorSpace: THREE.NoColorSpace },
+    );
+  }
 
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d')!;
-
-    ctx.fillStyle = '#8080ff';
-    ctx.fillRect(0, 0, 256, 256);
-
-    for (let i = 0; i < 1200; i++) {
-      const px = Math.random() * 256;
-      const py = Math.random() * 256;
-      const nx = Math.floor(128 + (Math.random() - 0.5) * 40);
-      const ny = Math.floor(128 + (Math.random() - 0.5) * 40);
-      ctx.fillStyle = `rgb(${nx},${ny},255)`;
-      ctx.fillRect(px, py, 2, 2);
-    }
-
-    return new THREE.CanvasTexture(canvas);
+  private createPlainNormal(): THREE.Texture {
+    return createCanvasOrDataTexture(
+      256,
+      256,
+      (ctx) => {
+        ctx.fillStyle = '#8080ff';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 1600; i++) {
+          const nx = Math.floor(128 + (Math.random() - 0.5) * 44);
+          const ny = Math.floor(128 + (Math.random() - 0.5) * 44);
+          ctx.fillStyle = `rgb(${nx},${ny},255)`;
+          ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+        }
+        for (let i = 0; i < 1200; i++) {
+          const nx = Math.floor(128 + (Math.random() - 0.5) * 28);
+          const ny = Math.floor(128 + (Math.random() - 0.5) * 28);
+          ctx.fillStyle = `rgb(${nx},${ny},255)`;
+          ctx.fillRect(Math.random() * 256, Math.random() * 256, 1, 1);
+        }
+      },
+      [128, 128, 255, 255],
+      { colorSpace: THREE.NoColorSpace },
+    );
   }
 
   public dispose(): void {
     if (this.floorTexture) this.floorTexture.dispose();
     if (this.floorNormal) this.floorNormal.dispose();
+    if (this.floorRoughness) this.floorRoughness.dispose();
+    this.particleSystem.geometry.dispose();
+    this.dustMaterial.dispose();
 
     this.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {

@@ -3,12 +3,17 @@ import type { PlayerCharacter } from '../../entities/PlayerCharacter';
 import type { BossCharacter } from '../../entities/BossCharacter';
 import {
   WeaponCollisionSystem,
-  type WeaponBladeSegment,
+  SweptBladeTracker,
 } from '../../combat/WeaponCollisionSystem';
 
+const _duelPlayerBaseScratch = new THREE.Vector3();
+const _duelPlayerTipScratch = new THREE.Vector3();
+const _duelBossBaseScratch = new THREE.Vector3();
+const _duelBossTipScratch = new THREE.Vector3();
+
 export class DuelCombatResolver {
-  private static prevPlayerBlade: WeaponBladeSegment | null = null;
-  private static prevBossBlade: WeaponBladeSegment | null = null;
+  private static readonly playerBladeTracker = new SweptBladeTracker();
+  private static readonly bossBladeTracker = new SweptBladeTracker();
 
   public static lastBladeToPlayerDistance = 999;
   public static lastBladeToBossDistance = 999;
@@ -22,14 +27,10 @@ export class DuelCombatResolver {
     if (!player || !boss) return;
 
     // 1. Player Weapon Segment & Hit Boss
-    const playerBlade = player.getWeaponBladeSegment();
+    const playerBlade = player.getWeaponBladeSegment(_duelPlayerBaseScratch, _duelPlayerTipScratch);
     const bossCapsule = boss.getBodyCapsule();
 
-    const playerCol = WeaponCollisionSystem.testSweptBladeToBody(
-      playerBlade,
-      this.prevPlayerBlade,
-      bossCapsule,
-    );
+    const playerCol = this.playerBladeTracker.testAgainstCapsule(playerBlade, bossCapsule);
     this.lastBladeToBossDistance = playerCol.distance;
 
     if (
@@ -55,20 +56,12 @@ export class DuelCombatResolver {
     let bossCol;
 
     if (isKick) {
+      this.bossBladeTracker.reset();
       const footPos = boss.getFootLocation();
       bossCol = WeaponCollisionSystem.testSphereToBody(footPos, 0.35, playerCapsule);
     } else {
-      const bossBlade = boss.getWeaponBladeSegment();
-      bossCol = WeaponCollisionSystem.testSweptBladeToBody(
-        bossBlade,
-        this.prevBossBlade,
-        playerCapsule,
-      );
-      this.prevBossBlade = {
-        base: bossBlade.base.clone(),
-        tip: bossBlade.tip.clone(),
-        radius: bossBlade.radius,
-      };
+      const bossBlade = boss.getWeaponBladeSegment(_duelBossBaseScratch, _duelBossTipScratch);
+      bossCol = this.bossBladeTracker.testAgainstCapsule(bossBlade, playerCapsule);
     }
     this.lastBladeToPlayerDistance = bossCol.distance;
 
@@ -93,17 +86,11 @@ export class DuelCombatResolver {
         }
       }
     }
-
-    this.prevPlayerBlade = {
-      base: playerBlade.base.clone(),
-      tip: playerBlade.tip.clone(),
-      radius: playerBlade.radius,
-    };
   }
 
   public static reset(): void {
-    this.prevPlayerBlade = null;
-    this.prevBossBlade = null;
+    this.playerBladeTracker.reset();
+    this.bossBladeTracker.reset();
     this.lastBladeToPlayerDistance = 999;
     this.lastBladeToBossDistance = 999;
   }

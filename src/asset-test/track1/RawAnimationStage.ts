@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from '../../utils/ModelLoader';
 import { HitboxVisualDebugger } from '../../combat/HitboxVisualDebugger';
 import { getKinematicAction } from '../../combat/KinematicData';
 import { ModelLoader } from '../../utils/ModelLoader';
@@ -32,7 +32,7 @@ export class RawAnimationStage {
     loaded: false,
     error: null,
     player: {
-      modelId: 'knight',
+      modelId: 'ashen_knight',
       bonesCount: 0,
       clips: [],
       activeClip: '',
@@ -41,7 +41,7 @@ export class RawAnimationStage {
       handBoneFound: false,
     },
     boss: {
-      modelId: 'titan',
+      modelId: 'malakhor',
       bonesCount: 0,
       clips: [],
       activeClip: '',
@@ -63,7 +63,7 @@ export class RawAnimationStage {
     DEFAULT_PLAYER_POTION_SOCKET,
   );
 
-  private readonly loader = new GLTFLoader();
+  private readonly loader = createGLTFLoader();
   private scene: THREE.Scene | null = null;
 
   public currentPlayerScene: THREE.Group | null = null;
@@ -106,18 +106,18 @@ export class RawAnimationStage {
     onStatusUpdate?: (status: string, isError?: boolean) => void,
   ): Promise<void> {
     this.scene = scene;
-    await this.loadPlayer('knight', onStatusUpdate);
+    await this.loadPlayer('ashen_knight', onStatusUpdate);
     await this.loadBoss(onStatusUpdate);
   }
 
   /**
-   * [Purpose]: Loads and initializes the player character model rig, animation mixer, and socket attachments.
-   * @condition Invoked during Track 1 stage setup or when switching player models ('knight' | 'samurai').
-   * @param modelId Model identifier string and optional onStatusUpdate progress callback.
+   * [Purpose]: Loads and initializes the player character skin rig, animation mixer, and socket attachments.
+   * @condition Invoked during Track 1 stage setup or when switching player skins.
+   * @param modelId Skin or model identifier string and optional onStatusUpdate progress callback.
    * @returns Promise resolving when the player GLTF is loaded, configured, and bound to the scene.
    */
   public async loadPlayer(
-    modelId: 'knight' | 'samurai',
+    modelId: string,
     onStatusUpdate?: (status: string, isError?: boolean) => void,
   ): Promise<void> {
     if (!this.scene) return;
@@ -147,7 +147,9 @@ export class RawAnimationStage {
       this.currentPlayerScene = null;
     }
 
-    const playerGltf = await this.loader.loadAsync(getAssetUrl(`assets/models/players/${modelId}.glb`));
+    const skinEntry = ModelLoader.getSkinEntry('player', modelId);
+    const resolvedId = skinEntry?.id ?? modelId;
+    const playerGltf = await ModelLoader.loadModel('player', resolvedId);
     this.currentPlayerScene = playerGltf.scene;
     this.currentPlayerScene.position.copy(CONFIG.track1.playerPos);
 
@@ -235,7 +237,10 @@ export class RawAnimationStage {
     }
 
     if (this.playerHandBone && this.axeObject) {
-      applyWeaponSocketTransform(this.axeObject, this.playerSocket);
+      if (skinEntry?.weaponSocket) {
+        Object.assign(this.playerSocket, skinEntry.weaponSocket);
+      }
+      applyWeaponSocketTransform(this.axeObject, this.playerSocket, this.playerHandBone);
       this.playerHandBone.add(this.axeObject);
       this.playerHitboxDebugger.attachToBone(this.playerHandBone);
       this.diagnostics.player.weaponAttached = true;
@@ -243,9 +248,12 @@ export class RawAnimationStage {
 
     if (this.playerLeftHandBone) {
       onStatusUpdate?.('Loading health_potions.glb...');
-      this.potionObject = await loadHealingFlaskMesh(this.loader);
+      if (skinEntry?.potionSocket) {
+        Object.assign(this.potionSocket, skinEntry.potionSocket);
+      }
+      this.potionObject = await loadHealingFlaskMesh(this.loader, this.playerLeftHandBone, this.potionSocket);
       this.potionObject.visible = true;
-      applyWeaponSocketTransform(this.potionObject, this.potionSocket);
+      applyWeaponSocketTransform(this.potionObject, this.potionSocket, this.playerLeftHandBone);
       this.playerLeftHandBone.add(this.potionObject);
     }
 
@@ -260,7 +268,7 @@ export class RawAnimationStage {
     }
 
     this.playPlayerAnimation('idle');
-    this.diagnostics.player.modelId = modelId;
+    this.diagnostics.player.modelId = resolvedId;
   }
 
   /**
@@ -271,9 +279,10 @@ export class RawAnimationStage {
    */
   public async loadBoss(
     onStatusUpdate?: (status: string, isError?: boolean) => void,
+    modelId = 'malakhor',
   ): Promise<void> {
     if (!this.scene) return;
-    onStatusUpdate?.('Loading titan.glb...');
+    onStatusUpdate?.(`Loading ${modelId}.glb...`);
 
     if (this.currentBossScene) {
       if (this.bossMixer) this.bossMixer.stopAllAction();
@@ -283,7 +292,9 @@ export class RawAnimationStage {
       this.scene.remove(this.currentBossScene);
     }
 
-    const bossGltf = await this.loader.loadAsync(getAssetUrl('assets/models/bosses/titan.glb'));
+    const skinEntry = ModelLoader.getSkinEntry('boss', modelId);
+    const resolvedBossId = skinEntry?.id ?? modelId;
+    const bossGltf = await ModelLoader.loadModel('boss', resolvedBossId);
     this.currentBossScene = bossGltf.scene;
     this.currentBossScene.position.copy(CONFIG.track1.bossPos);
 
@@ -366,7 +377,10 @@ export class RawAnimationStage {
     }
 
     if (this.bossHandBone && this.bossSwordGroup) {
-      applyWeaponSocketTransform(this.bossSwordGroup, this.bossSocket);
+      if (skinEntry?.weaponSocket) {
+        Object.assign(this.bossSocket, skinEntry.weaponSocket);
+      }
+      applyWeaponSocketTransform(this.bossSwordGroup, this.bossSocket, this.bossHandBone);
       this.bossHandBone.add(this.bossSwordGroup);
       this.bossHitboxDebugger.attachToBone(this.bossHandBone);
     }

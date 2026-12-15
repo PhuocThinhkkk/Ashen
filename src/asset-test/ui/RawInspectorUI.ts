@@ -2,6 +2,7 @@ import type { DomBindings } from './DomBindings';
 import type { RawAnimationStage } from '../track1/RawAnimationStage';
 import type { AssetTestCameraManager } from '../camera/AssetTestCameraManager';
 import type { CameraPreset } from '../types';
+import { SkinRegistry } from '../../config/skins/SkinRegistry';
 
 export class RawInspectorUI {
   constructor(
@@ -12,7 +13,7 @@ export class RawInspectorUI {
     private readonly onStepFrame: (frames: number) => void,
     private readonly onTogglePause: () => void,
     private readonly onPlaybackSpeedChange: (speed: number) => void,
-    private readonly onPlayerModelChange: (modelId: 'knight' | 'samurai') => Promise<void>,
+    private readonly onPlayerModelChange: (modelId: string) => Promise<void>,
     private readonly onCaptureAllAnimations: () => Promise<void>,
   ) {}
 
@@ -25,16 +26,24 @@ export class RawInspectorUI {
       }
     });
 
-    // 2. Model buttons
-    this.dom.playerModelButtons?.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
-      btn.onclick = async () => {
-        const modelId = btn.getAttribute('data-model') as 'knight' | 'samurai';
-        if (!modelId || modelId === this.stage.diagnostics.player.modelId) return;
-        this.dom.playerModelButtons?.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        await this.onPlayerModelChange(modelId);
-      };
-    });
+    // 2. Model buttons populated dynamically from SkinRegistry
+    if (this.dom.playerModelButtons) {
+      this.dom.playerModelButtons.innerHTML = '';
+      const activeId = this.stage.diagnostics.player.modelId;
+      for (const skin of SkinRegistry.getPlayerSkins()) {
+        const btn = document.createElement('button');
+        btn.className = `btn-util${skin.id === activeId ? ' active' : ''}`;
+        btn.setAttribute('data-model', skin.id);
+        btn.textContent = skin.name;
+        btn.onclick = async () => {
+          if (skin.id === this.stage.diagnostics.player.modelId) return;
+          this.dom.playerModelButtons?.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          await this.onPlayerModelChange(skin.id);
+        };
+        this.dom.playerModelButtons.appendChild(btn);
+      }
+    }
 
     // 3. Camera buttons
     this.dom.cameraButtons?.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {

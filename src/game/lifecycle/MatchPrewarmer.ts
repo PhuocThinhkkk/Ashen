@@ -4,39 +4,105 @@ import type { BossCharacter } from '../../entities/BossCharacter';
 import type { VFXSystem } from '../../systems/VFXSystem';
 
 export class MatchPrewarmer {
+  private static prewarmMixerActions(
+    mixer: THREE.AnimationMixer | null,
+    actions: Iterable<THREE.AnimationAction>,
+  ): void {
+    if (!mixer) return;
+    const temporaryStarted: Array<{
+      action: THREE.AnimationAction;
+      wasEnabled: boolean;
+      prevWeight: number;
+    }> = [];
+    for (const action of actions) {
+      if (!action.isRunning()) {
+        temporaryStarted.push({
+          action,
+          wasEnabled: action.enabled,
+          prevWeight: action.weight,
+        });
+        action.enabled = true;
+        action.play();
+        action.setEffectiveWeight(0.0001);
+      }
+    }
+    mixer.update(0.001);
+    for (const item of temporaryStarted) {
+      item.action.stop();
+      item.action.reset();
+      item.action.enabled = item.wasEnabled;
+      item.action.setEffectiveWeight(item.prevWeight);
+    }
+  }
+
+  public static prewarmPlayerMixer(player: PlayerCharacter): void {
+    if (!player.mixer) return;
+    const allActions: THREE.AnimationAction[] = [
+      ...player.animator.upperActions.values(),
+      ...player.animator.lowerActions.values(),
+      ...player.animator.actions.values(),
+    ];
+    MatchPrewarmer.prewarmMixerActions(player.mixer, allActions);
+  }
+
+  public static prewarmBossMixer(boss: BossCharacter): void {
+    if (!boss.mixer) return;
+    const allActions: THREE.AnimationAction[] = [
+      ...boss.bodyController.actions.values(),
+      ...boss.bodyController.repositionLayer.dodgeLowerActions.values(),
+    ];
+    const { turnLeftAction, turnRightAction } = boss.bodyController.turnLayer;
+    if (turnLeftAction) allActions.push(turnLeftAction);
+    if (turnRightAction) allActions.push(turnRightAction);
+    MatchPrewarmer.prewarmMixerActions(boss.mixer, allActions);
+  }
+
   /**
    * [Purpose]: Plays all entity animation clips at near-zero weight and steps mixers to pre-bind bone interpolants.
-   * @condition Called during match initialization before rendering begins to eliminate initial hitching.
+   * @condition Called during match initialization or after a skin swap to eliminate first-use hitching.
    * @param player Local player character; boss is the boss character entity containing animation actions.
    * @returns Mutates mixer action play states and advances bone hierarchies to pre-compile bindings.
    */
   public static prewarmAnimationMixers(player: PlayerCharacter, boss: BossCharacter): void {
-    // Pre-warm player mixer actions
-    if (player.mixer) {
-      for (const action of player.upperActions.values()) {
-        action.play();
-        action.setEffectiveWeight(0.0001);
-      }
-      for (const action of player.lowerActions.values()) {
-        action.play();
-        action.setEffectiveWeight(0.0001);
-      }
-      player.mixer.update(0.001);
+    MatchPrewarmer.prewarmPlayerMixer(player);
+    MatchPrewarmer.prewarmBossMixer(boss);
+  }
+
+  /**
+   * [Purpose]: Pre-warms mixer bindings and compiles WebGL shaders after a player or boss skin swap.
+   * @condition Called after `loadModel()` completes on runtime skin changes so combat does not hitch on first frame.
+   */
+  public static prewarmSwappedModels(
+    player: PlayerCharacter,
+    boss: BossCharacter,
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    options: { prewarmPlayer?: boolean; prewarmBoss?: boolean } = {},
+  ): void {
+    if (options.prewarmPlayer) {
+      MatchPrewarmer.prewarmPlayerMixer(player);
+    }
+    if (options.prewarmBoss) {
+      MatchPrewarmer.prewarmBossMixer(boss);
     }
 
-    // Pre-warm boss mixer actions
-    if (boss.mixer) {
-      const bossAny = boss as any;
-      if (bossAny.rawClips) {
-        for (const clip of bossAny.rawClips) {
-          bossAny.getAction?.(clip.name);
-        }
-      }
-      for (const action of (bossAny.actions as Map<string, THREE.AnimationAction>)?.values() ?? []) {
-        action.play();
-        action.setEffectiveWeight(0.0001);
-      }
-      boss.mixer.update(0.001);
+    const prevFlaskVisible = player.flaskMesh ? player.flaskMesh.visible : false;
+    if (options.prewarmPlayer && player.flaskMesh) {
+      player.flaskMesh.visible = true;
+    }
+    if (options.prewarmBoss) {
+      boss.weapon.setPrewarmAuraVisible(true);
+    }
+
+    renderer.compile(scene, camera);
+    renderer.render(scene, camera);
+
+    if (options.prewarmBoss) {
+      boss.weapon.setPrewarmAuraVisible(false);
+    }
+    if (options.prewarmPlayer && player.flaskMesh) {
+      player.flaskMesh.visible = prevFlaskVisible;
     }
   }
 

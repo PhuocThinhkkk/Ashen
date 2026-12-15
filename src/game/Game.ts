@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { type CombatInputs } from '../core/types';
 import { InputController } from '../core/InputController';
 import { Loop } from '../core/Loop';
-import { createRenderer, resizeRenderer } from '../core/Renderer';
+import { createBloomPipeline, createRenderer, resizeBloomPipeline, resizeRenderer, type BloomPipeline } from '../core/Renderer';
 import { BossCharacter } from '../entities/BossCharacter';
 import type { PlayerCombatSnapshot } from '../entities/boss/BossAI';
 import { PlayerCharacter } from '../entities/PlayerCharacter';
@@ -11,13 +11,18 @@ import { Hud } from '../systems/Hud';
 import { SoulslikeCamera } from '../systems/SoulslikeCamera';
 import { VFXSystem } from '../systems/VFXSystem';
 import { Arena } from '../world/Arena';
-import { SettingsManager, type ShadowQuality } from '../systems/SettingsManager';
+import { SettingsManager } from '../systems/SettingsManager';
+import { applyShadowQuality, buildDarkFantasySceneEnvironment } from './SceneEnvironmentBuilder';
+import { CombatAudioTriggerMonitor } from './CombatAudioTriggerMonitor';
+import { GameModelSwapCoordinator } from './GameModelSwapCoordinator';
+import { separateEntitiesXZ } from '../math/SpatialMath';
 import { PerformanceProfiler } from '../systems/PerformanceProfiler';
 import { UnifiedSettingsModal } from '../ui/UnifiedSettingsModal';
+import { CharacterSelectionModal } from '../ui/CharacterSelectionModal';
 import { MobileDeviceController } from '../ui/MobileDeviceController';
 import { NetworkManager } from '../network/NetworkManager';
 import { RemotePlayerProxy } from '../network/RemotePlayerProxy';
-import { resolveCombatCollisions, resolveGroundSlamAoe } from './GameCollisionResolver';
+import { resolveCombatCollisions, resolveGroundSlamAoe, type CollisionResolverContext } from './GameCollisionResolver';
 import { CombatHitboxDebugOverlay } from '../combat/CombatHitboxDebugOverlay';
 import { installGameTestHooks } from './GameTestHooks';
 import { GameMultiplayerHandler } from './GameMultiplayerHandler';
@@ -26,20 +31,24 @@ import { BUILTIN_PROCEDURAL_ID } from '../audio/types';
 import { MatchPrewarmer } from './lifecycle/MatchPrewarmer';
 import { GameDiagnostics } from './lifecycle/GameDiagnostics';
 import { LockOnSystem } from './systems/LockOnSystem';
+import { BOSS_ATTACK_CONFIG } from '../config/bossAttackConfig';
+import { SkinRegistry } from '../config/skins/SkinRegistry';
+import { createDarkFantasyEnvMap } from '../utils/DarkEnvironment';
 
-export const AVAILABLE_PLAYER_MODELS = [
-  { id: 'knight', name: 'Knight' },
-  { id: 'samurai', name: 'Samurai' },
-];
+export const AVAILABLE_PLAYER_MODELS = SkinRegistry.getPlayerSkins().map((s) => ({
+  id: s.id,
+  name: s.name,
+}));
 
-export const AVAILABLE_BOSS_MODELS = [
-  { id: 'titan', name: 'Titan (Ashen Knight)' },
-];
+export const AVAILABLE_BOSS_MODELS = SkinRegistry.getBossSkins().map((s) => ({
+  id: s.id,
+  name: s.name,
+}));
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(48, 1, 0.1, 100);
+  private readonly camera = new THREE.PerspectiveCamera(48, 1, 0.1, 300);
 
   private readonly arena = new Arena({ radius: 21.0 });
   private readonly player = new PlayerCharacter();
@@ -51,6 +60,7 @@ export class Game {
   private readonly vfx: VFXSystem;
   private readonly hud: Hud;
   private readonly settingsModal: UnifiedSettingsModal;
+  private readonly characterSelectionModal: CharacterSelectionModal;
   private readonly mobileDeviceController: MobileDeviceController;
   private readonly multiplayerHandler: GameMultiplayerHandler;
   public readonly hitboxDebugOverlay = new CombatHitboxDebugOverlay();
@@ -65,10 +75,13 @@ export class Game {
   private opponentSessionId = '';
 
   private moonLight!: THREE.DirectionalLight;
+  private moonBackdrop: THREE.Group | null = null;
+  private readonly modelSwapCoordinator: GameModelSwapCoordinator;
 
   private readonly loop = new Loop(
     (delta, elapsed) => this.update(delta, elapsed),
     () => this.render(),
+    () => this.profiler.beginFrame(),
   );
 
   private readonly combatInputs: CombatInputs = {
@@ -88,6 +101,15 @@ export class Game {
   // Pre-allocated scratch vectors & cached viewport to eliminate runtime GC allocations and DOM reflow
   private readonly scratchScreenPos = new THREE.Vector2();
   private readonly scratchWorldPos = new THREE.Vector3();
+  private readonly scratchSignalPos = new THREE.Vector3();
+  private readonly scratchSignalDir = new THREE.Vector3();
+  private readonly playerSnapshot: PlayerCombatSnapshot = {
+    position: new THREE.Vector3(),
+    velocity: new THREE.Vector3(),
+    isHealing: false,
+    isAttacking: false,
+    isStaggered: false,
+  };
   private cachedHalfWidth = 640;
   private cachedHalfHeight = 360;
 
@@ -105,11 +127,13 @@ export class Game {
   private pendingResize = true;
   public isReady = false;
 
-  // Previous states for audio & profiler triggers
-  private prevPlayerState = 'idle';
-  private prevBossState = 'idle';
-  private prevBossIsPhase2 = false;
+  // Audio/profiler edge monitor & collision context
+  private readonly audioMonitor = new CombatAudioTriggerMonitor();
   private currentMusicTrackId = '';
+  private readonly collisionContext: CollisionResolverContext;
+  private cachedDarkEnvMap: THREE.Texture | null = null;
+  private bloomPipeline: BloomPipeline | null = null;
+  private bloomEnabled = true;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
@@ -121,10 +145,7 @@ export class Game {
     this.vfx.setGroundTarget(this.arena.floorMesh);
 
     this.player.setVfxAndAudio(this.vfx, this.audio);
-    this.boss.setVfxAndAudio(this.vfx, this.audio);
-    this.boss.onGroundSlamImpact = (pos) => this.handleBossGroundSlam(pos);
-    this.boss.onRoarShockwave = (pos) => this.handleBossRoarShockwave(pos);
-    this.boss.onRoarKnockback = (dir, force, dist) => this.handleBossRoarKnockback(dir, force, dist);
+    this.bindBossSignals();
 
     this.hud = new Hud({
       playerModels: AVAILABLE_PLAYER_MODELS,
@@ -157,12 +178,69 @@ export class Game {
       onToggleHitboxDebug: (visible?: boolean) => {
         return this.toggleHitboxDebug(visible);
       },
+      onOpenCharacterSelect: () => {
+        this.openCharacterSelection();
+      },
+      onToggleFullscreen: async () => {
+        await this.mobileDeviceController.toggleFullscreen();
+      },
+      isFullscreen: () => this.mobileDeviceController.isFullscreen(),
+    });
+
+    this.characterSelectionModal = new CharacterSelectionModal({
+      currentPlayerSkinId: this.player.modelId,
+      currentBossSkinId: this.boss.modelId,
+      onConfirmSelection: async (playerSkinId: string, bossSkinId: string) => {
+        await this.modelSwapCoordinator.swapModels(playerSkinId, bossSkinId);
+        this.resetRun();
+        this.canvas.focus();
+      },
+    });
+
+    this.modelSwapCoordinator = new GameModelSwapCoordinator({
+      player: this.player,
+      boss: this.boss,
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      vfx: this.vfx,
+      audio: this.audio,
+      hud: this.hud,
+      settingsModal: this.settingsModal,
+      characterSelectionModal: this.characterSelectionModal,
+      bindBossSignals: () => this.bindBossSignals(),
+      render: () => this.render(),
+      publishDiagnostics: () => this.publishDiagnostics(),
+    });
+
+    const charSelectBtn = document.querySelector<HTMLButtonElement>('#character-select-btn');
+    charSelectBtn?.addEventListener('click', () => {
+      this.openCharacterSelection();
     });
 
     this.mobileDeviceController = new MobileDeviceController({
       onRestart: () => this.resetRun(),
     });
     this.multiplayerHandler = new GameMultiplayerHandler(this);
+
+    this.collisionContext = {
+      player: this.player,
+      boss: this.boss,
+      remotePlayer: this.remotePlayer,
+      isMultiplayerDuel: this.isMultiplayerDuel,
+      opponentSessionId: this.opponentSessionId,
+      network: this.network,
+      vfx: this.vfx,
+      audio: this.audio,
+      hud: this.hud,
+      cameraRig: this.cameraRig,
+      settingsManager: this.settingsManager,
+      profiler: this.profiler,
+      projectToScreen: (p, offset) => this.projectToScreen(p, offset),
+      setHitstop: (time) => {
+        this.hitstopTimer = time;
+      },
+    };
 
     const potionHudEl = document.querySelector<HTMLElement>('#potion-hud');
     if (potionHudEl) {
@@ -214,7 +292,6 @@ export class Game {
     const screen = document.querySelector<HTMLElement>('#prewarm-loading-screen');
     const fill = document.querySelector<HTMLElement>('#prewarm-progress-fill');
     const statusText = document.querySelector<HTMLElement>('#prewarm-status-text');
-
     const setProgress = (pct: number, msg: string) => {
       if (fill) fill.style.width = `${pct}%`;
       if (statusText) statusText.textContent = msg;
@@ -222,46 +299,14 @@ export class Game {
 
     try {
       setProgress(25, 'Loading 3D Armatures, Weapon Sockets & Audio...');
-      const [, , externalPresets] = await Promise.all([
-        this.player.loadPromise,
-        this.boss.loadPromise,
-        BossMusicStorage.loadExternalPresets(),
-      ]);
-
-      if (
-        externalPresets &&
-        externalPresets.length > 0 &&
-        this.settingsManager.data.audio.selectedTrackId === BUILTIN_PROCEDURAL_ID
-      ) {
-        this.settingsManager.updateAudio({ selectedTrackId: externalPresets[0].id });
-        void this.audio.setBossMusicTrack(externalPresets[0].id);
-      }
+      await this.loadCoreAssets();
 
       setProgress(60, 'Pre-warming WebGL Shaders, Shadows & VFX Pools...');
-      MatchPrewarmer.prewarmAnimationMixers(this.player, this.boss);
-
-      if (this.player.state !== 'dead' && this.boss.state !== 'dead') {
-        this.resetRun();
-      }
-      if (this.player.flaskMesh) {
-        this.player.flaskMesh.visible = true;
-      }
-      MatchPrewarmer.prewarmRendererAndShaders(this.renderer, this.scene, this.camera, this.vfx);
-      this.render();
-      if (this.player.flaskMesh) {
-        this.player.flaskMesh.visible = false;
-      }
+      this.prewarmSceneAndShaders();
 
       setProgress(100, 'Trial Prepared. Entering Sanctuary...');
       await new Promise((r) => setTimeout(r, 60));
-
-      this.isReady = true;
-      this.audio.startBossMusic();
-      if (screen) {
-        screen.classList.add('fade-out');
-        setTimeout(() => screen.remove(), 250);
-      }
-      this.canvas.focus();
+      this.transitionToSanctuary(screen);
     } catch (err) {
       console.warn('[Game] Preparation warning:', err);
       this.isReady = true;
@@ -269,6 +314,51 @@ export class Game {
     }
 
     this.publishDiagnostics();
+  }
+
+  private async loadCoreAssets(): Promise<void> {
+    const [, , externalPresets] = await Promise.all([
+      this.player.loadPromise,
+      this.boss.loadPromise,
+      BossMusicStorage.loadExternalPresets(),
+    ]);
+
+    if (
+      externalPresets &&
+      externalPresets.length > 0 &&
+      this.settingsManager.data.audio.selectedTrackId === BUILTIN_PROCEDURAL_ID
+    ) {
+      this.settingsManager.updateAudio({ selectedTrackId: externalPresets[0].id });
+      void this.audio.setBossMusicTrack(externalPresets[0].id);
+    }
+  }
+
+  private prewarmSceneAndShaders(): void {
+    MatchPrewarmer.prewarmAnimationMixers(this.player, this.boss);
+    if (this.player.state !== 'dead' && this.boss.state !== 'dead') {
+      this.resetRun();
+    }
+    if (this.player.flaskMesh) this.player.flaskMesh.visible = true;
+    this.boss.weapon.setPrewarmAuraVisible(true);
+    MatchPrewarmer.prewarmRendererAndShaders(this.renderer, this.scene, this.camera, this.vfx);
+    this.render();
+    this.boss.weapon.setPrewarmAuraVisible(false);
+    if (this.player.flaskMesh) this.player.flaskMesh.visible = false;
+  }
+
+  private transitionToSanctuary(screen: HTMLElement | null): void {
+    this.isReady = true;
+    this.audio.startBossMusic();
+    if (screen) {
+      screen.classList.add('fade-out');
+      setTimeout(() => screen.remove(), 250);
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('quickstart') !== '1' && !this.isMultiplayerDuel) {
+      this.openCharacterSelection();
+    } else {
+      this.canvas.focus();
+    }
   }
 
   private setupNetworkHandlers(): void {
@@ -284,8 +374,29 @@ export class Game {
 
     // Graphics
     this.renderer.toneMappingExposure = s.graphics.exposure;
-    this.applyShadowQuality(s.graphics.shadowQuality);
+    applyShadowQuality(this.renderer, this.moonLight, s.graphics.shadowQuality);
     resizeRenderer(this.renderer, this.camera, s.graphics.maxDpr);
+    this.bloomEnabled = s.graphics.bloom;
+    if (this.bloomEnabled && !this.bloomPipeline) {
+      this.bloomPipeline = createBloomPipeline(this.renderer, this.scene, this.camera);
+    } else if (this.bloomPipeline) {
+      resizeBloomPipeline(this.bloomPipeline, this.renderer);
+    }
+
+    if (s.graphics.environmentLighting) {
+      if (!this.cachedDarkEnvMap) {
+        this.cachedDarkEnvMap = createDarkFantasyEnvMap(this.renderer);
+      }
+      this.scene.environment = this.cachedDarkEnvMap;
+      this.scene.environmentIntensity = 0.75;
+    } else {
+      this.scene.environment = null;
+    }
+    if (this.moonBackdrop) {
+      this.moonBackdrop.visible = s.graphics.moonSky;
+    }
+    this.player.setCloakAnimationEnabled(s.graphics.cloakAnimation);
+    this.boss.setCloakAnimationEnabled(s.graphics.cloakAnimation);
 
     // Gameplay
     this.tuning.speed = s.gameplay.speed;
@@ -306,24 +417,6 @@ export class Game {
     }
   }
 
-  private applyShadowQuality(quality: ShadowQuality): void {
-    if (quality === 'off') {
-      this.renderer.shadowMap.enabled = false;
-      if (this.moonLight) this.moonLight.castShadow = false;
-    } else {
-      this.renderer.shadowMap.enabled = true;
-      if (this.moonLight) {
-        this.moonLight.castShadow = true;
-        const size = quality === 'low' ? 512 : quality === 'medium' ? 1024 : 2048;
-        this.moonLight.shadow.mapSize.set(size, size);
-        if (this.moonLight.shadow.map) {
-          this.moonLight.shadow.map.dispose();
-          (this.moonLight.shadow as unknown as { map: THREE.WebGLRenderTarget | null }).map = null;
-        }
-      }
-    }
-  }
-
   public toggleHitboxDebug(visible?: boolean): boolean {
     const next = visible !== undefined ? visible : !this.hitboxDebugOverlay.isVisible;
     this.hitboxDebugOverlay.setVisible(next);
@@ -333,74 +426,69 @@ export class Game {
     return next;
   }
 
-  private handleBossGroundSlam(pos: THREE.Vector3): void {
-    this.profiler.markCombatEvent('BOSS_GROUND_SLAM', { x: pos.x, z: pos.z });
-    if (this.settingsManager.data.vfx.cameraShake) {
-      this.cameraRig.addShake(0.55);
-    }
-    this.hitstopTimer = 0.06;
-    this.hitboxDebugOverlay.triggerGroundSlamFlash(pos);
-    resolveGroundSlamAoe(
-      {
-        player: this.player,
-        boss: this.boss,
-        remotePlayer: this.remotePlayer,
-        isMultiplayerDuel: this.isMultiplayerDuel,
-        opponentSessionId: this.opponentSessionId,
-        network: this.network,
-        vfx: this.vfx,
-        audio: this.audio,
-        hud: this.hud,
-        cameraRig: this.cameraRig,
-        settingsManager: this.settingsManager,
-        profiler: this.profiler,
-        projectToScreen: (p, offset) => this.projectToScreen(p, offset),
-        setHitstop: (time) => {
-          this.hitstopTimer = time;
-        },
-      },
-      pos,
-    );
+  private bindBossSignals(): void {
+    this.boss.setVfxAndAudio(this.vfx, this.audio);
+    this.boss.onGroundSlamPrimitives = (x, y, z) => this.handleBossGroundSlam(x, y, z);
+    this.boss.onRoarShockwavePrimitives = (x, y, z, _radius) => this.handleBossRoarShockwave(x, y, z);
+    this.boss.onRoarKnockbackPrimitives = (dirX, dirZ, force, dist) =>
+      this.handleBossRoarKnockback(dirX, dirZ, force, dist);
   }
 
-  private handleBossRoarShockwave(pos: THREE.Vector3): void {
-    this.profiler.markCombatEvent('BOSS_ROAR_SHOCKWAVE', { x: pos.x, z: pos.z });
+  private syncCollisionContext(): CollisionResolverContext {
+    this.collisionContext.remotePlayer = this.remotePlayer;
+    this.collisionContext.isMultiplayerDuel = this.isMultiplayerDuel;
+    this.collisionContext.opponentSessionId = this.opponentSessionId;
+    return this.collisionContext;
+  }
+
+  private handleBossGroundSlam(x: number, y: number, z: number): void {
+    this.scratchSignalPos.set(x, y, z);
+    this.profiler.markCombatEvent('BOSS_GROUND_SLAM', { x, z });
+    if (this.settingsManager.data.vfx.cameraShake) {
+      this.cameraRig.addShake(BOSS_ATTACK_CONFIG.jump.slamCameraShake);
+    }
+    this.hitstopTimer = BOSS_ATTACK_CONFIG.jump.slamHitstopSec;
+    this.hitboxDebugOverlay.triggerGroundSlamFlash(this.scratchSignalPos);
+    resolveGroundSlamAoe(this.syncCollisionContext(), this.scratchSignalPos);
+  }
+
+  private handleBossRoarShockwave(x: number, _y: number, z: number): void {
+    this.profiler.markCombatEvent('BOSS_ROAR_SHOCKWAVE', { x, z });
     this.audio.playBossRoar();
     this.audio.playShockwaveBlast();
     this.audio.playLightningIgnition();
     this.audio.transitionToBossPhase2();
     if (this.settingsManager.data.vfx.cameraShake) {
-      this.cameraRig.addShake(0.85);
+      this.cameraRig.addShake(BOSS_ATTACK_CONFIG.phase2Roar.cameraShake);
     }
   }
 
-  private handleBossRoarKnockback(dir: THREE.Vector3, force: number, dist: number): void {
+  private handleBossRoarKnockback(dirX: number, dirZ: number, force: number, dist: number): void {
     if (this.player.isInvulnerable || (this.player.state as string) === 'dead') return;
-    this.player.applyKnockback(dir, force, dist < 5.0 ? 0.45 : 0.28);
-    if (dist < 5.0) {
-      this.vfx.spawnFootDustKickup(this.player.position, 10);
+    const roarCfg = BOSS_ATTACK_CONFIG.phase2Roar;
+    const isClose = dist < roarCfg.staggerCloseRadiusThreshold;
+    this.scratchSignalDir.set(dirX, 0, dirZ);
+    this.player.applyKnockback(
+      this.scratchSignalDir,
+      force,
+      isClose ? roarCfg.staggerDurationCloseSec : roarCfg.staggerDurationFarSec,
+    );
+    if (isClose) {
+      this.vfx.spawnFootDustKickup(this.player.position, roarCfg.closeDustCount);
     }
+  }
+
+  public openCharacterSelection(): void {
+    this.settingsModal.close();
+    this.characterSelectionModal.open(this.player.modelId, this.boss.modelId);
   }
 
   public async setPlayerModel(modelId: string): Promise<void> {
-    await this.player.loadModel(modelId);
-    this.player.setVfxAndAudio(this.vfx, this.audio);
-    this.hud.syncModels(this.player.modelId, this.boss.modelId);
-    this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
-    this.render();
-    this.publishDiagnostics();
+    await this.modelSwapCoordinator.swapModels(modelId, undefined, true);
   }
 
   public async setBossModel(modelId: string): Promise<void> {
-    await this.boss.loadModel(modelId);
-    this.boss.setVfxAndAudio(this.vfx, this.audio);
-    this.boss.onGroundSlamImpact = (pos) => this.handleBossGroundSlam(pos);
-    this.boss.onRoarShockwave = (pos) => this.handleBossRoarShockwave(pos);
-    this.boss.onRoarKnockback = (dir, force, dist) => this.handleBossRoarKnockback(dir, force, dist);
-    this.hud.syncModels(this.player.modelId, this.boss.modelId);
-    this.settingsModal.syncModels(this.player.modelId, this.boss.modelId);
-    this.render();
-    this.publishDiagnostics();
+    await this.modelSwapCoordinator.swapModels(undefined, modelId, true);
   }
 
   start(): void {
@@ -418,48 +506,41 @@ export class Game {
     this.audio.dispose();
     this.vfx.dispose();
     this.settingsModal.dispose();
+    this.characterSelectionModal.dispose();
     this.mobileDeviceController.dispose();
     this.arena.dispose();
     this.player.dispose();
     this.boss.dispose();
     this.hitboxDebugOverlay.dispose();
+    this.bloomPipeline?.composer.dispose();
     this.renderer.dispose();
     window.__THREE_GAME_DIAGNOSTICS__ = undefined;
     window.__THREE_GAME_TEST_HOOKS__ = undefined;
   }
 
   private buildScene(): void {
-    // 1. Atmosphere & Fog (Dark Gothic Night)
-    this.scene.background = new THREE.Color(0x0a0e16);
-    this.scene.fog = new THREE.Fog(0x0b101a, 16, 60);
+    const { moonLight, moonBackdrop } = buildDarkFantasySceneEnvironment(
+      this.scene,
+      this.settingsManager.data.graphics.moonSky,
+    );
+    this.moonLight = moonLight;
+    this.moonBackdrop = moonBackdrop;
 
-    // 2. Ambient & Directional Moonlight
-    const hemiLight = new THREE.HemisphereLight(0x506888, 0x222a36, 1.8);
-    this.scene.add(hemiLight);
-
-    this.moonLight = new THREE.DirectionalLight(0xbcd6ff, 2.8);
-    this.moonLight.position.set(-14, 24, 16);
-    this.moonLight.castShadow = true;
-    this.moonLight.shadow.mapSize.set(2048, 2048);
-    this.moonLight.shadow.bias = -0.0003;
-    this.moonLight.shadow.camera.near = 1;
-    this.moonLight.shadow.camera.far = 70;
-    this.moonLight.shadow.camera.left = -24;
-    this.moonLight.shadow.camera.right = 24;
-    this.moonLight.shadow.camera.top = 24;
-    this.moonLight.shadow.camera.bottom = -24;
-    this.scene.add(this.moonLight);
-
-    // Rim light from opposite angle
-    const rimLight = new THREE.DirectionalLight(0x5577aa, 0.85);
-    rimLight.position.set(16, 12, -14);
-    this.scene.add(rimLight);
-
-    // 3. Add Sanctuary Arena, Player & Boss
+    // Add Sanctuary Arena, Player & Boss
     this.scene.add(this.arena.group);
     this.scene.add(this.player.group);
     this.scene.add(this.boss.group);
     this.scene.add(this.hitboxDebugOverlay.group);
+  }
+
+  private handlePendingResize(): void {
+    if (!this.pendingResize) return;
+    this.pendingResize = false;
+    if (resizeRenderer(this.renderer, this.camera, this.settingsManager.data.graphics.maxDpr)) {
+      this.cachedHalfWidth = Math.max(1, (this.canvas.clientWidth || 1280) / 2);
+      this.cachedHalfHeight = Math.max(1, (this.canvas.clientHeight || 720) / 2);
+      if (this.bloomPipeline) resizeBloomPipeline(this.bloomPipeline, this.renderer);
+    }
   }
 
   /**
@@ -469,23 +550,17 @@ export class Game {
    * @returns Mutates entity positions, combat states, and advances profiler diagnostics.
    */
   private update(delta: number, elapsed: number): void {
-    this.profiler.beginFrame();
     this.frame += 1;
 
-    if (this.pausedForScreenshot) {
+    if (this.pausedForScreenshot || this.characterSelectionModal.isModalOpen()) {
+      this.handlePendingResize();
       this.profiler.markUpdateEnd();
       this.publishDiagnostics();
       return;
     }
 
     this.elapsed += delta;
-    if (this.pendingResize) {
-      this.pendingResize = false;
-      if (resizeRenderer(this.renderer, this.camera, this.settingsManager.data.graphics.maxDpr)) {
-        this.cachedHalfWidth = Math.max(1, (this.canvas.clientWidth || 1280) / 2);
-        this.cachedHalfHeight = Math.max(1, (this.canvas.clientHeight || 720) / 2);
-      }
-    }
+    this.handlePendingResize();
 
     // Hitstop time dilation on impacts (visceral weight without halting browser rendering or dropping frames)
     let simDelta = delta;
@@ -505,10 +580,14 @@ export class Game {
       return;
     }
 
-    // Mouse look
+    // Mouse look & free-camera zoom
     if (this.mouseDelta.lengthSq() > 0) {
       const pitchSign = this.settingsManager.data.general.invertCameraY ? -1 : 1;
       this.cameraRig.handleMouseMove(this.mouseDelta.x, this.mouseDelta.y * pitchSign);
+    }
+    const wheelDelta = this.input.consumeWheelDelta();
+    if (wheelDelta !== 0) {
+      this.cameraRig.handleZoom(wheelDelta);
     }
 
     // 2. Lock-On Management
@@ -540,18 +619,12 @@ export class Game {
 
     if (this.isMultiplayerDuel && this.remotePlayer) {
       this.remotePlayer.update(simDelta);
-
-      // Entity collision separation (player vs remote player)
-      const sepX = this.player.group.position.x - this.remotePlayer.group.position.x;
-      const sepZ = this.player.group.position.z - this.remotePlayer.group.position.z;
-      const sepDistSq = sepX * sepX + sepZ * sepZ;
-      const minDist = this.player.radius + this.remotePlayer.radius;
-      if (sepDistSq < minDist * minDist && sepDistSq > 0.0001) {
-        const sepDist = Math.sqrt(sepDistSq);
-        const push = minDist - sepDist;
-        this.player.group.position.x += (sepX / sepDist) * push;
-        this.player.group.position.z += (sepZ / sepDist) * push;
-      }
+      separateEntitiesXZ(
+        this.player.group.position,
+        this.player.radius,
+        this.remotePlayer.group.position,
+        this.remotePlayer.radius,
+      );
 
       // 30Hz Network State Relay
       this.networkSendTimer += delta;
@@ -565,7 +638,7 @@ export class Game {
           velX: this.player.velocity.x,
           velZ: this.player.velocity.z,
           state: this.player.state,
-          actionName: this.player.currentActionName,
+          actionName: this.player.animator.currentActionName,
           attackPhase: this.player.attackPhase,
           isInvulnerable: this.player.isInvulnerable,
           hp: this.player.hp,
@@ -575,26 +648,18 @@ export class Game {
         });
       }
     } else {
-      const playerSnapshot: PlayerCombatSnapshot = {
-        position: this.player.group.position,
-        velocity: this.player.velocity,
-        isHealing: this.player.isDrinking,
-        isAttacking: this.player.state === 'attack' || this.player.attackPhase !== 'none',
-        isStaggered: this.player.state === 'stagger',
-      };
-      this.boss.update(simDelta, elapsed, playerSnapshot, this.arena.radius, this.arena);
-
-      // Entity collision separation (player vs boss)
-      const sepX = this.player.group.position.x - this.boss.group.position.x;
-      const sepZ = this.player.group.position.z - this.boss.group.position.z;
-      const sepDistSq = sepX * sepX + sepZ * sepZ;
-      const minDist = this.player.radius + this.boss.radius;
-      if (sepDistSq < minDist * minDist && sepDistSq > 0.0001) {
-        const sepDist = Math.sqrt(sepDistSq);
-        const push = minDist - sepDist;
-        this.player.group.position.x += (sepX / sepDist) * push;
-        this.player.group.position.z += (sepZ / sepDist) * push;
-      }
+      this.playerSnapshot.position.copy(this.player.group.position);
+      this.playerSnapshot.velocity.copy(this.player.velocity);
+      this.playerSnapshot.isHealing = this.player.isDrinking;
+      this.playerSnapshot.isAttacking = this.player.state === 'attack' || this.player.attackPhase !== 'none';
+      this.playerSnapshot.isStaggered = this.player.state === 'stagger';
+      this.boss.update(simDelta, elapsed, this.playerSnapshot, this.arena.radius, this.arena);
+      separateEntitiesXZ(
+        this.player.group.position,
+        this.player.radius,
+        this.boss.group.position,
+        this.boss.radius,
+      );
     }
 
     this.arena.update(simDelta, elapsed);
@@ -607,7 +672,7 @@ export class Game {
     this.vfx.update(delta);
 
     // 6. Audio State Transition Triggers
-    this.updateAudioTriggers();
+    this.audioMonitor.update(this.player, this.boss, this.audio, this.profiler);
 
     // 7. Update Camera
     this.cameraRig.update(delta, this.player.group.position, this.arena.radius);
@@ -639,62 +704,13 @@ export class Game {
     );
 
     this.profiler.markUpdateEnd();
-    if (this.frame % 4 === 0 || this.frame <= 2 || this.boss.state !== this.prevBossState) {
+    if (this.frame % 4 === 0 || this.frame <= 2 || this.audioMonitor.bossStateChangedThisTick) {
       this.publishDiagnostics();
     }
   }
 
   private resolveCombatCollisions(): void {
-    resolveCombatCollisions({
-      player: this.player,
-      boss: this.boss,
-      remotePlayer: this.remotePlayer,
-      isMultiplayerDuel: this.isMultiplayerDuel,
-      opponentSessionId: this.opponentSessionId,
-      network: this.network,
-      vfx: this.vfx,
-      audio: this.audio,
-      hud: this.hud,
-      cameraRig: this.cameraRig,
-      settingsManager: this.settingsManager,
-      profiler: this.profiler,
-      projectToScreen: (pos, offset) => this.projectToScreen(pos, offset),
-      setHitstop: (time) => {
-        this.hitstopTimer = time;
-      },
-    });
-  }
-
-  private updateAudioTriggers(): void {
-    if (this.player.state === 'dodge' && this.prevPlayerState !== 'dodge') {
-      this.audio.dodgeWhoosh();
-      this.profiler.markCombatEvent('PLAYER_DODGE');
-    } else if (this.player.state === 'attack' && this.prevPlayerState !== 'attack') {
-      this.audio.attackSwing(this.player.currentAttack?.isHeavy);
-      this.profiler.markCombatEvent('PLAYER_ATTACK', { attack: this.player.currentAttack?.name });
-    }
-    this.prevPlayerState = this.player.state;
-
-    if (this.boss.state === 'windup' && this.prevBossState !== 'windup') {
-      this.audio.bossTelegraph();
-      this.profiler.markCombatEvent('BOSS_WINDUP', { attack: this.boss.currentAttack?.name });
-    } else if (this.boss.state === 'active' && this.prevBossState !== 'active') {
-      this.audio.attackSwing(true);
-      this.profiler.markCombatEvent('BOSS_ATTACK', { attack: this.boss.currentAttack?.name });
-    }
-    this.prevBossState = this.boss.state;
-
-    // Boss Phase 2 Preload (at <= 55% HP)
-    if (this.boss.hp <= this.boss.maxHp * 0.55 && !this.boss.isPhase2) {
-      this.audio.preloadBossPhase2();
-    }
-
-    // Boss Phase 2 Transition
-    if (this.boss.isPhase2 && !this.prevBossIsPhase2) {
-      this.audio.transitionToBossPhase2();
-      this.profiler.markCombatEvent('BOSS_PHASE2_TRANSITION');
-    }
-    this.prevBossIsPhase2 = this.boss.isPhase2;
+    resolveCombatCollisions(this.syncCollisionContext());
   }
 
   /**
@@ -716,7 +732,12 @@ export class Game {
   }
 
   private render(): void {
-    this.renderer.render(this.scene, this.camera);
+    if (this.bloomEnabled && this.bloomPipeline) {
+      this.bloomPipeline.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+    this.hud.recordRenderFrame();
     this.profiler.endFrame(this.renderer, this.vfx.getActiveCounts());
   }
 
@@ -733,9 +754,7 @@ export class Game {
     this.cameraRig.reset();
     this.cameraRig.snapTo(this.player.group.position, this.arena.radius);
     this.hud.reset();
-    this.prevPlayerState = 'idle';
-    this.prevBossState = 'idle';
-    this.prevBossIsPhase2 = false;
+    this.audioMonitor.reset();
     this.audio.stopBossMusic(0.2);
     this.audio.startBossMusic();
     this.pausedForScreenshot = false;

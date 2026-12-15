@@ -15,12 +15,14 @@ export interface UnifiedSettingsModalConfig {
   onBossModelChange: (modelId: string) => Promise<void> | void;
   onResetTrial: () => void;
   onToggleHitboxDebug: (visible?: boolean) => boolean;
+  onOpenCharacterSelect?: () => void;
+  onToggleFullscreen?: () => Promise<void> | void;
+  isFullscreen?: () => boolean;
 }
 
 export type SettingsTabId =
   | 'general'
   | 'graphics'
-  | 'vfx'
   | 'performance'
   | 'models'
   | 'gameplay'

@@ -12,7 +12,7 @@ import { expect, test, type Page } from '@playwright/test';
 // prepareDeterministicScreenshot fails loudly if the hooks object is missing.
 
 async function prepareDeterministicScreenshot(page: Page, stateName: string) {
-  await page.goto('/');
+  await page.goto('/?quickstart=1');
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
 
   const acknowledgement = await page.evaluate(async (name) => {

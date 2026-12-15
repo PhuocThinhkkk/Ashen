@@ -24,6 +24,7 @@ import {
 import { SettingsManager } from '../systems/SettingsManager';
 import { VFXTextureFactory } from './VFXTextureFactory';
 import { GroundDecalPool } from './groundSlam/GroundDecalPool';
+import { disposeParticlePool } from './QuarksPoolUtils';
 
 export class GroundSlamVFX {
   private scene: THREE.Scene;
@@ -44,6 +45,7 @@ export class GroundSlamVFX {
   private readonly debrisPoolSize = 4;
   private debrisGeometry: THREE.BufferGeometry;
   private debrisMaterial: THREE.MeshBasicMaterial;
+  private readonly impactScratch = new THREE.Vector3();
 
   // 4. Grounded Shockwave Pool (three.quarks RenderMode.HorizontalBillBoard)
   private shockwavePool: ParticleSystem[] = [];
@@ -69,8 +71,8 @@ export class GroundSlamVFX {
 
     for (let i = 0; i < this.dustPoolSize; i++) {
       const donut = new DonutEmitter({
-        radius: 0.8,
-        donutRadius: 0.4,
+        radius: 0.96,
+        donutRadius: 0.48,
         arc: Math.PI * 2,
       });
 
@@ -90,7 +92,7 @@ export class GroundSlamVFX {
       const colorRamp = new ColorOverLife(dustGradient);
 
       const sizeCurve = new SizeOverLife(
-        new PiecewiseBezier([[new Bezier(1.0, 1.45, 1.95, 2.35), 0]]),
+        new PiecewiseBezier([[new Bezier(0.9, 1.3, 1.65, 1.85), 0]]),
       );
       const drag = new SpeedOverLife(
         new PiecewiseBezier([[new Bezier(1.0, 0.35, 0.10, 0.02), 0]]),
@@ -99,18 +101,18 @@ export class GroundSlamVFX {
       const rotation = new RotationOverLife(new IntervalValue(-0.25, 0.25));
 
       const ps = new ParticleSystem({
-        duration: 3.3,
+        duration: 2.2,
         looping: false,
-        startLife: new IntervalValue(2.4, 3.4),
-        startSpeed: new IntervalValue(2.4, 4.4),
-        startSize: new IntervalValue(0.95, 1.35),
+        startLife: new IntervalValue(1.5, 2.2),
+        startSpeed: new IntervalValue(2.88, 5.28),
+        startSize: new IntervalValue(1.02, 1.44),
         startRotation: new IntervalValue(0, Math.PI * 2),
         startColor: new ConstantColor(new Vector4(0.72, 0.66, 0.56, 0.82)),
         emissionOverTime: new ConstantValue(0),
         emissionBursts: [
           {
             time: 0,
-            count: new IntervalValue(48, 62),
+            count: new IntervalValue(24, 34),
             cycle: 1,
             interval: 0.01,
             probability: 1,
@@ -167,7 +169,7 @@ export class GroundSlamVFX {
         emissionBursts: [
           {
             time: 0,
-            count: new IntervalValue(35, 60),
+            count: new IntervalValue(20, 32),
             cycle: 1,
             interval: 0.01,
             probability: 1,
@@ -209,7 +211,7 @@ export class GroundSlamVFX {
       );
       const shockwaveColor = new ColorOverLife(shockwaveGradient);
       const shockwaveSize = new SizeOverLife(
-        new PiecewiseBezier([[new Bezier(0.4, 4.0, 7.5, 10.5), 0]]),
+        new PiecewiseBezier([[new Bezier(0.48, 4.8, 9.0, 12.6), 0]]),
       );
 
       const ps = new ParticleSystem({
@@ -251,21 +253,29 @@ export class GroundSlamVFX {
   }
 
   public getActiveShockwaveCount(): number {
-    return this.shockwavePool.filter((ps) => ps.emissionState.isBursting).length;
+    let count = 0;
+    for (let i = 0; i < this.shockwavePool.length; i++) {
+      if (this.shockwavePool[i].emissionState.isBursting) count++;
+    }
+    return count;
   }
 
   /**
    * Immediately recycles all active ground crack decals and resets particle emitters.
    */
   public reset(): void {
+    this.decalPool.reset();
     for (const ps of this.dustPool) {
-      ps.restart();
+      ps.stop();
+      ps.particles.length = 0;
     }
     for (const ps of this.debrisPool) {
-      ps.restart();
+      ps.stop();
+      ps.particles.length = 0;
     }
     for (const ps of this.shockwavePool) {
-      ps.restart();
+      ps.stop();
+      ps.particles.length = 0;
     }
     this.dustIndex = 0;
     this.debrisIndex = 0;
@@ -295,7 +305,9 @@ export class GroundSlamVFX {
     _customGroundMesh?: THREE.Mesh,
   ): void {
     const vfxSettings = SettingsManager.getInstance().data.vfx;
-    const ip = impactPoint instanceof THREE.Vector3 ? impactPoint : new THREE.Vector3(impactPoint.x, impactPoint.y, impactPoint.z);
+    const ip = impactPoint instanceof THREE.Vector3
+      ? impactPoint
+      : this.impactScratch.set(impactPoint.x, impactPoint.y, impactPoint.z);
 
     // 1. Ground Decal from Pre-allocated Pool (Zero runtime allocations)
     if (vfxSettings.groundDecals) {
@@ -342,25 +354,11 @@ export class GroundSlamVFX {
   public dispose(): void {
     this.decalPool.dispose();
 
-    for (const ps of this.dustPool) {
-      this.batchRenderer.deleteSystem(ps);
-      if (ps.emitter.parent) ps.emitter.parent.remove(ps.emitter);
-    }
-    this.dustPool = [];
-
-    for (const ps of this.debrisPool) {
-      this.batchRenderer.deleteSystem(ps);
-      if (ps.emitter.parent) ps.emitter.parent.remove(ps.emitter);
-    }
-    this.debrisPool = [];
+    disposeParticlePool(this.batchRenderer, this.dustPool);
+    disposeParticlePool(this.batchRenderer, this.debrisPool);
     this.debrisGeometry.dispose();
     this.debrisMaterial.dispose();
-
-    for (const ps of this.shockwavePool) {
-      this.batchRenderer.deleteSystem(ps);
-      if (ps.emitter.parent) ps.emitter.parent.remove(ps.emitter);
-    }
-    this.shockwavePool = [];
+    disposeParticlePool(this.batchRenderer, this.shockwavePool);
 
     this.dustMaterial.dispose();
     this.shockwaveMaterial.dispose();

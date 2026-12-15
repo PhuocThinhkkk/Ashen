@@ -4,7 +4,7 @@ test.describe('Phase 2 Multiplayer Chamber Architecture & Animation Sanity', () 
   test('verifies zero T-pose on spawn, actions, and Key R deterministic trial reset', async ({ page }) => {
     test.setTimeout(45_000);
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await expect(page.locator('#game-canvas')).toBeVisible();
 
     // 1. Wait for game and prewarm initialization
@@ -51,7 +51,7 @@ test.describe('Phase 2 Multiplayer Chamber Architecture & Animation Sanity', () 
     const postResetDiag = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
     expect(postResetDiag?.player.hp).toBe(100);
     expect(postResetDiag?.player.stamina).toBe(100);
-    expect(postResetDiag?.boss.hp).toBe(420);
+    expect(postResetDiag?.boss.hp).toBe(800);
     expect(postResetDiag?.player.activeClip).toBe('idle');
     expect(postResetDiag?.boss.activeClip).toBe('idle');
     expect(postResetDiag?.player.position.z).toBeCloseTo(9, 0.5);
@@ -59,8 +59,14 @@ test.describe('Phase 2 Multiplayer Chamber Architecture & Animation Sanity', () 
   });
 
   test('verifies Multiplayer Settings Tab renders chamber allocation and room code entry controls', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
+    await page.goto('/?quickstart=1');
+    await page.waitForFunction(
+      () => {
+        const d = window.__THREE_GAME_DIAGNOSTICS__;
+        return d && d.assetsLoaded === true && (d.frame ?? 0) > 10;
+      },
+      { timeout: 25_000 },
+    );
 
     // Handle orientation overlay on mobile viewport
     const orientationOverlay = page.locator('#orientation-overlay');

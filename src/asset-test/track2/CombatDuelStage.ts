@@ -13,6 +13,28 @@ import type { CombatInputs } from '../../core/types';
 import type { SoulslikeCamera } from '../../systems/SoulslikeCamera';
 import { GlideResetController } from '../common/GlideResetController';
 
+const _duelToTargetScratch = new THREE.Vector3();
+const _duelDodgeDirScratch = new THREE.Vector3();
+const _duelMouseDeltaScratch = new THREE.Vector2();
+const _duelRoamInputs: CombatInputs = {
+  move: new THREE.Vector2(),
+  sprint: false,
+  dodge: false,
+  lightAttack: false,
+  heavyAttack: false,
+  toggleLockOn: false,
+  restart: false,
+};
+const _duelDummyInputs: CombatInputs = {
+  move: new THREE.Vector2(),
+  sprint: false,
+  dodge: false,
+  lightAttack: false,
+  heavyAttack: false,
+  toggleLockOn: false,
+  restart: false,
+};
+
 export interface DuelTelemetryUpdate {
   distance: number;
   playerState: string;
@@ -44,19 +66,20 @@ export class CombatDuelStage {
 
   public readonly playerGlide = new GlideResetController(CONFIG.track2.playerHome);
   public readonly bossGlide = new GlideResetController(CONFIG.track2.bossHome);
+  private comboChainStep = 0;
 
   constructor(scene: THREE.Scene) {
     this.trajectory = new TrajectoryVisualizer(scene);
   }
 
   public async init(scene: THREE.Scene): Promise<void> {
-    this.logicPlayer = new PlayerCharacter('knight');
+    this.logicPlayer = new PlayerCharacter('ashen_knight');
     await this.logicPlayer.loadPromise;
     this.logicPlayer.group.position.copy(CONFIG.track2.playerHome);
     this.logicPlayer.group.rotation.y = 0;
     scene.add(this.logicPlayer.group);
 
-    this.logicBoss = new BossCharacter('titan');
+    this.logicBoss = new BossCharacter('malakhor');
     await this.logicBoss.loadPromise;
     this.logicBoss.group.position.copy(CONFIG.track2.bossHome);
     this.logicBoss.group.rotation.y = 0; // ModelScene already has Math.PI, group rot 0 faces -Z
@@ -66,7 +89,7 @@ export class CombatDuelStage {
     scene.add(this.bossWeaponVisualizer.group);
   }
 
-  public async switchPlayerModel(modelId: 'knight' | 'samurai'): Promise<void> {
+  public async switchPlayerModel(modelId: string): Promise<void> {
     if (!this.logicPlayer) return;
     await this.logicPlayer.loadModel(modelId);
     this.logicPlayer.group.position.copy(CONFIG.track2.playerHome);
@@ -92,11 +115,12 @@ export class CombatDuelStage {
     this.logicPlayer.hasHitCurrentSwing = false;
 
     // Orient towards Boss
-    const toBoss = new THREE.Vector3().subVectors(
+    const toBoss = _duelToTargetScratch.subVectors(
       this.logicBoss ? this.logicBoss.group.position : CONFIG.track2.bossHome,
       this.logicPlayer.group.position,
     );
     this.logicPlayer.group.rotation.y = Math.atan2(toBoss.x, toBoss.z);
+    this.comboChainStep = 0;
 
     if (actionKey === 'light1') {
       this.logicPlayer.startAttack(PLAYER_ATTACKS.light1, 1);
@@ -106,27 +130,13 @@ export class CombatDuelStage {
       this.logicPlayer.startAttack(PLAYER_ATTACKS.light3, 3);
     } else if (actionKey === 'combo') {
       this.logicPlayer.startAttack(PLAYER_ATTACKS.light1, 1);
-      let step = 1;
-      const comboInterval = setInterval(() => {
-        if (!this.logicPlayer || this.logicPlayer.state !== 'attack') {
-          clearInterval(comboInterval);
-          return;
-        }
-        if (this.logicPlayer.attackPhase === 'recovery') {
-          step++;
-          if (step === 2) this.logicPlayer.startAttack(PLAYER_ATTACKS.light2, 2);
-          else if (step === 3) {
-            this.logicPlayer.startAttack(PLAYER_ATTACKS.light3, 3);
-            clearInterval(comboInterval);
-          }
-        }
-      }, 40);
+      this.comboChainStep = 1;
     } else if (actionKey === 'heavy') {
       this.logicPlayer.startAttack(PLAYER_ATTACKS.heavy, 1);
     } else if (actionKey === 'dodge_fwd') {
-      this.logicPlayer.startDodge(undefined, 0, new THREE.Vector3(0, 0, 1));
+      this.logicPlayer.startDodge(undefined, 0, _duelDodgeDirScratch.set(0, 0, 1));
     } else if (actionKey === 'dodge_back') {
-      this.logicPlayer.startDodge(undefined, 0, new THREE.Vector3(0, 0, -1));
+      this.logicPlayer.startDodge(undefined, 0, _duelDodgeDirScratch.set(0, 0, -1));
     } else if (actionKey === 'drink') {
       this.logicPlayer.startDrink();
     }
@@ -249,54 +259,57 @@ export class CombatDuelStage {
   ): void {
     if (!this.logicPlayer || !this.logicBoss) return;
 
+    if (this.comboChainStep > 0) {
+      if (this.logicPlayer.state !== 'attack') {
+        this.comboChainStep = 0;
+      } else if (this.logicPlayer.attackPhase === 'recovery') {
+        this.comboChainStep++;
+        if (this.comboChainStep === 2) {
+          this.logicPlayer.startAttack(PLAYER_ATTACKS.light2, 2);
+        } else if (this.comboChainStep === 3) {
+          this.logicPlayer.startAttack(PLAYER_ATTACKS.light3, 3);
+          this.comboChainStep = 0;
+        }
+      }
+    }
+
     // 1. Player Update
     if (isRoamMode && inputController && soulslikeCamera) {
       const lockedTarget = soulslikeCamera.isLockedOn ? this.logicBoss.group.position : null;
-      const roamInputs: CombatInputs = {
-        move: new THREE.Vector2(),
-        sprint: false,
-        dodge: false,
-        lightAttack: false,
-        heavyAttack: false,
-        toggleLockOn: false,
-        restart: false,
-      };
-      inputController.readInputs(roamInputs);
+      _duelRoamInputs.move.set(0, 0);
+      _duelRoamInputs.sprint = false;
+      _duelRoamInputs.dodge = false;
+      _duelRoamInputs.lightAttack = false;
+      _duelRoamInputs.heavyAttack = false;
+      _duelRoamInputs.toggleLockOn = false;
+      _duelRoamInputs.restart = false;
+      inputController.readInputs(_duelRoamInputs);
 
-      const mouseDelta = new THREE.Vector2();
-      inputController.consumeMouseDelta(mouseDelta);
+      _duelMouseDeltaScratch.set(0, 0);
+      inputController.consumeMouseDelta(_duelMouseDeltaScratch);
 
-      if (roamInputs.restart) {
+      if (_duelRoamInputs.restart) {
         this.resetPositions(onCombatLog);
       }
-      if (roamInputs.toggleLockOn) {
+      if (_duelRoamInputs.toggleLockOn) {
         soulslikeCamera.toggleLockOn(this.logicBoss.group.position);
       }
 
       this.logicPlayer.update(
         delta,
         elapsed,
-        roamInputs,
+        _duelRoamInputs,
         soulslikeCamera.yaw,
         lockedTarget,
         CONFIG.arena.radius,
       );
-      soulslikeCamera.handleMouseMove(mouseDelta.x, mouseDelta.y);
+      soulslikeCamera.handleMouseMove(_duelMouseDeltaScratch.x, _duelMouseDeltaScratch.y);
       soulslikeCamera.update(delta, this.logicPlayer.group.position, CONFIG.arena.radius);
     } else {
-      const dummyInputs: CombatInputs = {
-        move: new THREE.Vector2(),
-        sprint: false,
-        dodge: false,
-        lightAttack: false,
-        heavyAttack: false,
-        toggleLockOn: false,
-        restart: false,
-      };
       this.logicPlayer.update(
         delta,
         elapsed,
-        dummyInputs,
+        _duelDummyInputs,
         0,
         this.logicBoss.group.position,
         CONFIG.arena.radius,
@@ -311,7 +324,7 @@ export class CombatDuelStage {
         this.logicBoss.ai.clearGoalStack();
         this.logicBoss.ai.attackCooldown = 999;
         this.logicBoss.group.position.copy(CONFIG.track2.bossHome);
-        const toP = new THREE.Vector3().subVectors(
+        const toP = _duelToTargetScratch.subVectors(
           this.logicPlayer.group.position,
           this.logicBoss.group.position,
         );

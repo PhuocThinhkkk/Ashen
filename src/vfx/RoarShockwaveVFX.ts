@@ -17,6 +17,7 @@ import {
   Vector4,
 } from 'three.quarks';
 import { VFXTextureFactory } from './VFXTextureFactory';
+import { BOSS_ROAR_VFX_CONFIG } from '../config/bossAttackConfig';
 
 export class RoarShockwaveVFX {
   private readonly scene: THREE.Scene;
@@ -25,7 +26,7 @@ export class RoarShockwaveVFX {
   // Expanding Ground Radial Ring Pool (HorizontalBillBoard)
   private readonly ringPool: ParticleSystem[] = [];
   private ringIndex = 0;
-  private readonly poolSize = 4;
+  private readonly poolSize = BOSS_ROAR_VFX_CONFIG.poolSize;
   private readonly ringMaterial: THREE.MeshBasicMaterial;
 
   // Atmospheric Radial Wind Blast Pool (DonutEmitter with smoke/wind texture)
@@ -36,6 +37,8 @@ export class RoarShockwaveVFX {
   constructor(scene: THREE.Scene, batchRenderer: BatchedRenderer) {
     this.scene = scene;
     this.batchRenderer = batchRenderer;
+    const cfg = BOSS_ROAR_VFX_CONFIG;
+    const [b0, b1, b2, b3] = cfg.ringBezierSizes;
     const texFactory = VFXTextureFactory.getInstance();
 
     // 1. Broad expanding distortion ring material
@@ -62,13 +65,13 @@ export class RoarShockwaveVFX {
       );
       const ringColor = new ColorOverLife(ringGradient);
       const ringSize = new SizeOverLife(
-        new PiecewiseBezier([[new Bezier(0.6, 5.0, 9.5, 13.5), 0]]),
+        new PiecewiseBezier([[new Bezier(b0, b1, b2, b3), 0]]),
       );
 
       const ps = new ParticleSystem({
-        duration: 0.5,
+        duration: cfg.ringDuration,
         looping: false,
-        startLife: new ConstantValue(0.45),
+        startLife: new ConstantValue(cfg.ringStartLife),
         startSpeed: new ConstantValue(0),
         startSize: new ConstantValue(1.0),
         startColor: new ConstantColor(new Vector4(1.0, 0.95, 0.80, 0.95)),
@@ -129,17 +132,17 @@ export class RoarShockwaveVFX {
       );
 
       const ps = new ParticleSystem({
-        duration: 0.6,
+        duration: cfg.windDuration,
         looping: false,
-        startLife: new ConstantValue(0.55),
-        startSpeed: new ConstantValue(16.0),
-        startSize: new ConstantValue(1.8),
+        startLife: new ConstantValue(cfg.windStartLife),
+        startSpeed: new ConstantValue(cfg.windStartSpeed),
+        startSize: new ConstantValue(cfg.windStartSize),
         startColor: new ConstantColor(new Vector4(1.0, 0.92, 0.75, 0.85)),
         emissionOverTime: new ConstantValue(0),
         emissionBursts: [
           {
             time: 0,
-            count: new ConstantValue(28),
+            count: new ConstantValue(cfg.windParticleCount),
             cycle: 1,
             interval: 0.01,
             probability: 1,
@@ -181,12 +184,27 @@ export class RoarShockwaveVFX {
     }
   }
 
+  public reset(): void {
+    for (let i = 0; i < this.ringPool.length; i++) {
+      this.ringPool[i].stop();
+      this.ringPool[i].particles.length = 0;
+    }
+    for (let i = 0; i < this.windPool.length; i++) {
+      this.windPool[i].stop();
+      this.windPool[i].particles.length = 0;
+    }
+    this.ringIndex = 0;
+    this.windIndex = 0;
+  }
+
   public dispose(): void {
-    for (const ps of this.ringPool) {
+    for (let i = 0; i < this.ringPool.length; i++) {
+      const ps = this.ringPool[i];
       this.batchRenderer.deleteSystem(ps);
       if (ps.emitter.parent) ps.emitter.parent.remove(ps.emitter);
     }
-    for (const ps of this.windPool) {
+    for (let i = 0; i < this.windPool.length; i++) {
+      const ps = this.windPool[i];
       this.batchRenderer.deleteSystem(ps);
       if (ps.emitter.parent) ps.emitter.parent.remove(ps.emitter);
     }

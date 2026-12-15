@@ -206,7 +206,7 @@ test.describe('Dual-Track 4-Model Asset & Combat Logic Test Suite', () => {
     await expect(assetSettingsBtn).toBeVisible();
 
     // 2. Main game page settings button
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => window.__THREE_GAME_DIAGNOSTICS__?.assetsLoaded === true,
       { timeout: 20000 },

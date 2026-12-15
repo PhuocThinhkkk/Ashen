@@ -21,6 +21,16 @@ export function renderGeneralTab(ctx: TabRenderContext): void {
 
       <div class="control-row">
         <div class="control-info">
+          <span class="control-label">Fullscreen Mode</span>
+          <span class="control-sub">Expand the sanctuary viewport to fill the entire display</span>
+        </div>
+        <button id="btn-toggle-fullscreen" class="btn-util ${ctx.config.isFullscreen?.() ? 'active' : ''}">
+          ${ctx.config.isFullscreen?.() ? 'EXIT FULLSCREEN' : 'ENTER FULLSCREEN'}
+        </button>
+      </div>
+
+      <div class="control-row">
+        <div class="control-info">
           <span class="control-label">Reset Combat Trial</span>
           <span class="control-sub">Cleanly purges all combat states and respawns combatants (Key: R)</span>
         </div>
@@ -58,6 +68,13 @@ export function renderGeneralTab(ctx: TabRenderContext): void {
   resetBtn?.addEventListener('click', () => {
     ctx.config.onResetTrial();
     ctx.closeModal();
+  });
+
+  // Bind Fullscreen
+  const fsBtn = el.querySelector<HTMLButtonElement>('#btn-toggle-fullscreen');
+  fsBtn?.addEventListener('click', async () => {
+    await ctx.config.onToggleFullscreen?.();
+    ctx.renderCurrentTab();
   });
 
   // Invert Camera

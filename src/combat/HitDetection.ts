@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AttackDefinition } from './FrameCombat';
+import { forwardFromYawXZ } from '../math/SpatialMath';
 
 export interface HitResult {
   hit: boolean;
@@ -40,11 +41,7 @@ export function checkAttackHit(
   }
 
   // Attacker forward vector in XZ plane (0 angle is facing -Z in Three.js standard)
-  vAttackerForward.set(
-    -Math.sin(attackerRotationY),
-    0,
-    -Math.cos(attackerRotationY)
-  ).normalize();
+  forwardFromYawXZ(attackerRotationY, vAttackerForward);
 
   vToTarget.normalize();
   const angleCos = vAttackerForward.dot(vToTarget);

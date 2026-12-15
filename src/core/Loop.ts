@@ -11,6 +11,7 @@ export class Loop {
   constructor(
     private readonly update: (deltaSeconds: number, elapsedSeconds: number) => void,
     private readonly render: () => void,
+    private readonly onFrameStart?: () => void,
   ) {}
 
   start(): void {
@@ -37,8 +38,17 @@ export class Loop {
    */
   private readonly tick = (time: number) => {
     if (!this.running) return;
-    const deltaSeconds = Math.min((time - this.lastTime) / 1000, 0.1);
+    this.onFrameStart?.();
+    let deltaSeconds = Math.min((time - this.lastTime) / 1000, 0.1);
     this.lastTime = time;
+
+    // Snap common display refresh intervals (60Hz / 120Hz / 144Hz) to prevent 0-step / 2-step vsync stutter
+    if (Math.abs(deltaSeconds - Loop.FIXED_STEP) < 0.002) {
+      deltaSeconds = Loop.FIXED_STEP;
+    } else if (Math.abs(deltaSeconds - Loop.FIXED_STEP * 0.5) < 0.0012) {
+      deltaSeconds = Loop.FIXED_STEP * 0.5;
+    }
+
     this.accumulator += deltaSeconds;
 
     let subSteps = 0;

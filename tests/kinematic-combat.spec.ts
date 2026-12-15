@@ -174,7 +174,7 @@ test.describe('In-Engine Kinematic Controller Runtime Validation', () => {
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;

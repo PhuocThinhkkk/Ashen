@@ -5,6 +5,7 @@ import {
   DEFAULT_PLAYER_POTION_SOCKET,
   loadSocketConfig,
   applyWeaponSocketTransform,
+  type WeaponSocketTransform,
 } from '../../combat/WeaponSocketConfig';
 
 /**
@@ -12,7 +13,11 @@ import {
  * configuring socket transforms and enabling shadows.
  * Falls back to the procedural glass flask if unavailable.
  */
-export async function loadHealingFlaskMesh(loader: GLTFLoader): Promise<THREE.Group> {
+export async function loadHealingFlaskMesh(
+  loader: GLTFLoader,
+  parentBone?: THREE.Object3D | null,
+  socketOverride?: WeaponSocketTransform
+): Promise<THREE.Group> {
   try {
     const gltf = await loader.loadAsync(getAssetUrl('assets/items/health_potions.glb'));
     const flaskGroup = new THREE.Group();
@@ -28,8 +33,8 @@ export async function loadHealingFlaskMesh(loader: GLTFLoader): Promise<THREE.Gr
     flaskGroup.add(gltf.scene);
 
     // Apply socket transform from config
-    const socketCfg = loadSocketConfig('player_potion', DEFAULT_PLAYER_POTION_SOCKET);
-    applyWeaponSocketTransform(flaskGroup, socketCfg);
+    const socketCfg = socketOverride ?? loadSocketConfig('player_potion', DEFAULT_PLAYER_POTION_SOCKET);
+    applyWeaponSocketTransform(flaskGroup, socketCfg, parentBone);
     flaskGroup.visible = false;
 
     return flaskGroup;

@@ -82,6 +82,7 @@ export class EstusHealVFX {
 
     // Subtle warm golden point light anchored in the scene (intensity 0 until heal fires)
     this.healLight = new THREE.PointLight(0xffaa33, 0, 6.0, 1.8);
+    this.healLight.castShadow = false;
     this.emitterContainer.add(this.healLight);
 
     for (let i = 0; i < this.poolSize; i++) {
@@ -309,6 +310,7 @@ export class EstusHealVFX {
       playerBasePos.y + 1.3,
       playerBasePos.z,
     );
+    this.healLight.visible = true;
     this.healLight.intensity = 3.6;
     this.lightTimer = this.lightDuration;
   }
@@ -319,8 +321,9 @@ export class EstusHealVFX {
       const t = this.lightTimer / this.lightDuration;
       // Smooth quadratic falloff matching Estus ember fade
       this.healLight.intensity = 3.6 * t * t;
-    } else if (this.healLight.intensity > 0) {
+    } else if (this.healLight.visible || this.healLight.intensity > 0) {
       this.healLight.intensity = 0;
+      this.healLight.visible = false;
     }
   }
 
@@ -336,14 +339,19 @@ export class EstusHealVFX {
 
   public reset(): void {
     for (const s of this.pool) {
-      s.wispPs.restart();
-      s.emberPs.restart();
-      s.flarePs.restart();
-      s.runePs.restart();
+      s.wispPs.stop();
+      s.wispPs.particles.length = 0;
+      s.emberPs.stop();
+      s.emberPs.particles.length = 0;
+      s.flarePs.stop();
+      s.flarePs.particles.length = 0;
+      s.runePs.stop();
+      s.runePs.particles.length = 0;
     }
     this.currentIndex = 0;
     this.lightTimer = 0;
     this.healLight.intensity = 0;
+    this.healLight.visible = false;
   }
 
   public dispose(): void {

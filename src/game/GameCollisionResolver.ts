@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { checkAttackHit } from '../combat/HitDetection';
-import { WeaponCollisionSystem, type WeaponBladeSegment } from '../combat/WeaponCollisionSystem';
+import { WeaponCollisionSystem, SweptBladeTracker } from '../combat/WeaponCollisionSystem';
 import { BOSS_ATTACKS } from '../combat/FrameCombat';
 import { BOSS_CONFIG } from '../entities/boss/BossAI';
 import type { PlayerCharacter } from '../entities/PlayerCharacter';
@@ -13,6 +13,7 @@ import type { Hud } from '../systems/Hud';
 import type { SoulslikeCamera } from '../systems/SoulslikeCamera';
 import type { SettingsManager } from '../systems/SettingsManager';
 import type { PerformanceProfiler } from '../systems/PerformanceProfiler';
+import { forwardFromYawXZ } from '../math/SpatialMath';
 
 export interface CollisionResolverContext {
   player: PlayerCharacter;
@@ -31,15 +32,56 @@ export interface CollisionResolverContext {
   setHitstop: (time: number) => void;
 }
 
-let prevPlayerBladeSegment: WeaponBladeSegment | null = null;
-let prevBossBladeSegment: WeaponBladeSegment | null = null;
+const playerBladeTracker = new SweptBladeTracker();
+const bossBladeTracker = new SweptBladeTracker();
 
-function cloneBladeSegment(seg: WeaponBladeSegment): WeaponBladeSegment {
-  return {
-    base: seg.base.clone(),
-    tip: seg.tip.clone(),
-    radius: seg.radius,
-  };
+const _scratchToTarget = new THREE.Vector3();
+const _scratchHitPoint = new THREE.Vector3();
+const _scratchHitDir = new THREE.Vector3();
+const _scratchPlayerSegBase = new THREE.Vector3();
+const _scratchPlayerSegTip = new THREE.Vector3();
+const _scratchBossSegBase = new THREE.Vector3();
+const _scratchBossSegTip = new THREE.Vector3();
+const _noFallbackHit = Object.freeze({
+  hit: false,
+  damage: 0,
+  poiseDamage: 0,
+  isHeavy: false,
+  contactPoint: undefined as THREE.Vector3 | undefined,
+});
+
+function applyBossHitToPlayerFeedback(
+  ctx: CollisionResolverContext,
+  dmg: number,
+  hitPoint: THREE.Vector3,
+  hitDir: THREE.Vector3,
+  shakeAmount: number,
+  eventName: string,
+  eventDist?: number,
+): void {
+  const { player, vfx, audio, hud, cameraRig, settingsManager, profiler, projectToScreen, setHitstop } = ctx;
+  const screenPos = projectToScreen(player.group.position, 1.2);
+  hud.spawnDamageNumber(dmg, screenPos.x, screenPos.y, true);
+
+  vfx.spawnBloodBurst(hitPoint, hitDir, true);
+  if (eventDist !== undefined) {
+    profiler.markCombatEvent(eventName, { damage: dmg, dist: eventDist });
+  } else {
+    profiler.markCombatEvent(eventName, { damage: dmg });
+  }
+
+  audio.hitConfirm(true);
+  audio.damageTaken(true, false);
+
+  if (settingsManager.data.vfx.cameraShake) {
+    cameraRig.addShake(shakeAmount);
+  }
+  setHitstop(0.06);
+
+  if ((player.state as string) === 'dead') {
+    audio.deathStinger();
+    audio.stopBossMusic(1.5);
+  }
 }
 
 /**
@@ -87,18 +129,19 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
       if (hit.hit) {
         player.hasHitCurrentSwing = true;
         const hitPoint = hit.contactPoint || player.getHitboxWorldPosition();
-        const fwdAngle = player.group.rotation.y;
-        const hitDir = new THREE.Vector3(-Math.sin(fwdAngle), 0.25, -Math.cos(fwdAngle)).normalize();
+        forwardFromYawXZ(player.group.rotation.y, _scratchHitDir);
+        _scratchHitDir.y = 0.25;
+        _scratchHitDir.normalize();
 
         network.sendCombatHit({
           targetSessionId: opponentSessionId,
           damage: hit.damage,
           isHeavy: hit.isHeavy,
           hitPoint: { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z },
-          hitDir: { x: hitDir.x, y: hitDir.y, z: hitDir.z },
+          hitDir: { x: _scratchHitDir.x, y: _scratchHitDir.y, z: _scratchHitDir.z },
         });
 
-        vfx.spawnBloodBurst(hitPoint, hitDir, hit.isHeavy);
+        vfx.spawnBloodBurst(hitPoint, _scratchHitDir, hit.isHeavy);
         audio.hitConfirm(hit.isHeavy);
         audio.damageTaken(hit.isHeavy, true);
 
@@ -114,7 +157,7 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
   // 2. Player Attack Hits Boss
   const playerHitboxActive = player.isHitboxActive();
   if (!playerHitboxActive) {
-    prevPlayerBladeSegment = null;
+    playerBladeTracker.reset();
   }
   if (
     (player.state === 'attack' || player.isAirborneAttack) &&
@@ -123,14 +166,9 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
     !player.hasHitCurrentSwing &&
     boss.state !== 'dead'
   ) {
-    const currBlade = player.getWeaponBladeSegment();
+    const currBlade = player.getWeaponBladeSegment(_scratchPlayerSegBase, _scratchPlayerSegTip);
     const bossCapsule = boss.getBodyCapsule();
-    const swept = WeaponCollisionSystem.testSweptBladeToBody(
-      currBlade,
-      prevPlayerBladeSegment,
-      bossCapsule,
-    );
-    prevPlayerBladeSegment = cloneBladeSegment(currBlade);
+    const swept = playerBladeTracker.testAgainstCapsule(currBlade, bossCapsule);
 
     // Fallback horizontal check only if sword mesh isn't mounted on hand bone
     const fallbackHit = !player.swordObject
@@ -142,7 +180,7 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
           boss.radius,
           false,
         )
-      : { hit: false, damage: 0, poiseDamage: 0, isHeavy: false, contactPoint: undefined };
+      : _noFallbackHit;
 
     const didHit = swept.hit || fallbackHit.hit;
     const hitDamage = player.currentAttack.damage;
@@ -158,27 +196,30 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
       hud.spawnDamageNumber(hitDamage, screenPos.x, screenPos.y, false);
 
       // Combat VFX: Minimal Elden Ring blade-slash blood spit right on target surface
-      const toBoss = boss.group.position.clone().sub(player.group.position);
-      toBoss.y = 0;
-      let hitPoint: THREE.Vector3;
+      _scratchToTarget.subVectors(boss.group.position, player.group.position);
+      _scratchToTarget.y = 0;
       if (swept.contactPoint) {
-        hitPoint = swept.contactPoint.clone();
-      } else if (toBoss.length() > 0.01) {
-        toBoss.normalize();
-        hitPoint = boss.group.position.clone().addScaledVector(toBoss, -boss.radius * 0.75);
-        hitPoint.y = boss.group.position.y + 1.15;
+        _scratchHitPoint.copy(swept.contactPoint);
+      } else if (_scratchToTarget.lengthSq() > 0.0001) {
+        _scratchToTarget.normalize();
+        _scratchHitPoint.copy(boss.group.position).addScaledVector(_scratchToTarget, -boss.radius * 0.75);
+        _scratchHitPoint.y = boss.group.position.y + 1.15;
+      } else if (fallbackHit.contactPoint) {
+        _scratchHitPoint.copy(fallbackHit.contactPoint);
       } else {
-        hitPoint = fallbackHit.contactPoint || boss.group.position.clone().add(new THREE.Vector3(0, 1.15, 0));
+        _scratchHitPoint.set(boss.group.position.x, boss.group.position.y + 1.15, boss.group.position.z);
       }
 
       const fwdAngle = player.group.rotation.y;
-      const hitDir = new THREE.Vector3(
-        Math.cos(fwdAngle) * 0.75 - Math.sin(fwdAngle) * 0.35,
-        0.15,
-        -Math.sin(fwdAngle) * 0.75 - Math.cos(fwdAngle) * 0.35,
-      ).normalize();
+      _scratchHitDir
+        .set(
+          Math.cos(fwdAngle) * 0.75 - Math.sin(fwdAngle) * 0.35,
+          0.15,
+          -Math.sin(fwdAngle) * 0.75 - Math.cos(fwdAngle) * 0.35,
+        )
+        .normalize();
 
-      vfx.spawnBloodBurst(hitPoint, hitDir, hitIsHeavy);
+      vfx.spawnBloodBurst(_scratchHitPoint, _scratchHitDir, hitIsHeavy);
       profiler.markCombatEvent('PLAYER_HIT_BOSS', { damage: hitDamage, isHeavy: hitIsHeavy });
 
       audio.hitConfirm(hitIsHeavy);
@@ -205,7 +246,7 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
   // 3. Boss Attack Hits Player
   const bossHitboxActive = boss.isHitboxActive();
   if (!bossHitboxActive) {
-    prevBossBladeSegment = null;
+    bossBladeTracker.reset();
   }
   if (
     bossHitboxActive &&
@@ -224,13 +265,8 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
       sweptHit = footRes.hit;
       sweptContact = footRes.contactPoint;
     } else {
-      const currBossBlade = boss.getWeaponBladeSegment();
-      const bladeRes = WeaponCollisionSystem.testSweptBladeToBody(
-        currBossBlade,
-        prevBossBladeSegment,
-        playerCapsule,
-      );
-      prevBossBladeSegment = cloneBladeSegment(currBossBlade);
+      const currBossBlade = boss.getWeaponBladeSegment(_scratchBossSegBase, _scratchBossSegTip);
+      const bladeRes = bossBladeTracker.testAgainstCapsule(currBossBlade, playerCapsule);
       sweptHit = bladeRes.hit;
       sweptContact = bladeRes.contactPoint;
     }
@@ -242,45 +278,29 @@ export function resolveCombatCollisions(ctx: CollisionResolverContext): void {
       boss.hasHitCurrentSwing = true;
 
       if (damageDealt) {
-        const screenPos = projectToScreen(player.group.position, 1.2);
-        hud.spawnDamageNumber(dmg, screenPos.x, screenPos.y, true);
-
         // Combat VFX: Minimal Elden Ring blade-slash blood spit right on player surface
-        const toPlayer = player.group.position.clone().sub(boss.group.position);
-        toPlayer.y = 0;
-        let hitPoint: THREE.Vector3;
+        _scratchToTarget.subVectors(player.group.position, boss.group.position);
+        _scratchToTarget.y = 0;
         if (sweptContact) {
-          hitPoint = sweptContact.clone();
-        } else if (toPlayer.length() > 0.01) {
-          toPlayer.normalize();
-          hitPoint = player.group.position.clone().addScaledVector(toPlayer, -player.radius * 0.75);
-          hitPoint.y = player.group.position.y + 1.10;
+          _scratchHitPoint.copy(sweptContact);
+        } else if (_scratchToTarget.lengthSq() > 0.0001) {
+          _scratchToTarget.normalize();
+          _scratchHitPoint.copy(player.group.position).addScaledVector(_scratchToTarget, -player.radius * 0.75);
+          _scratchHitPoint.y = player.group.position.y + 1.10;
         } else {
-          hitPoint = player.group.position.clone().add(new THREE.Vector3(0, 1.10, 0));
+          _scratchHitPoint.set(player.group.position.x, player.group.position.y + 1.10, player.group.position.z);
         }
 
         const fwdAngle = boss.group.rotation.y;
-        const hitDir = new THREE.Vector3(
-          -Math.cos(fwdAngle) * 0.75 - Math.sin(fwdAngle) * 0.35,
-          0.15,
-          Math.sin(fwdAngle) * 0.75 - Math.cos(fwdAngle) * 0.35,
-        ).normalize();
+        _scratchHitDir
+          .set(
+            -Math.cos(fwdAngle) * 0.75 - Math.sin(fwdAngle) * 0.35,
+            0.15,
+            Math.sin(fwdAngle) * 0.75 - Math.cos(fwdAngle) * 0.35,
+          )
+          .normalize();
 
-        vfx.spawnBloodBurst(hitPoint, hitDir, true);
-        profiler.markCombatEvent('BOSS_HIT_PLAYER', { damage: dmg });
-
-        audio.hitConfirm(true);
-        audio.damageTaken(true, false);
-
-        if (settingsManager.data.vfx.cameraShake) {
-          cameraRig.addShake(0.42);
-        }
-        setHitstop(0.06);
-
-        if ((player.state as string) === 'dead') {
-          audio.deathStinger();
-          audio.stopBossMusic(1.5);
-        }
+        applyBossHitToPlayerFeedback(ctx, dmg, _scratchHitPoint, _scratchHitDir, 0.42, 'BOSS_HIT_PLAYER');
       }
     }
   }
@@ -295,7 +315,7 @@ export function resolveGroundSlamAoe(
   slamPos: THREE.Vector3,
   aoeRadius = BOSS_CONFIG.jumpSlamAoeRadius,
 ): boolean {
-  const { player, boss, vfx, audio, hud, cameraRig, settingsManager, profiler, projectToScreen, setHitstop } = ctx;
+  const { player, boss } = ctx;
   if (boss.hasHitCurrentSwing || player.state === 'dead' || player.isInvulnerable) {
     return false;
   }
@@ -316,28 +336,15 @@ export function resolveGroundSlamAoe(
 
   if (!damageDealt) return false;
 
-  const screenPos = projectToScreen(player.group.position, 1.2);
-  hud.spawnDamageNumber(dmg, screenPos.x, screenPos.y, true);
+  _scratchHitPoint.set(
+    player.group.position.x,
+    player.group.position.y + 0.8,
+    player.group.position.z,
+  );
+  _scratchHitDir.set(dx, 0.5, dz);
+  if (_scratchHitDir.lengthSq() < 1e-4) _scratchHitDir.set(0, 0.5, 1);
+  _scratchHitDir.normalize();
 
-  const hitPoint = player.group.position.clone().add(new THREE.Vector3(0, 0.8, 0));
-  const hitDir = new THREE.Vector3(dx, 0.5, dz);
-  if (hitDir.lengthSq() < 1e-4) hitDir.set(0, 0.5, 1);
-  hitDir.normalize();
-
-  vfx.spawnBloodBurst(hitPoint, hitDir, true);
-  profiler.markCombatEvent('BOSS_GROUND_SLAM_HIT', { damage: dmg, dist: horizDist });
-
-  audio.hitConfirm(true);
-  audio.damageTaken(true, false);
-
-  if (settingsManager.data.vfx.cameraShake) {
-    cameraRig.addShake(0.45);
-  }
-  setHitstop(0.06);
-
-  if ((player.state as string) === 'dead') {
-    audio.deathStinger();
-    audio.stopBossMusic(1.5);
-  }
+  applyBossHitToPlayerFeedback(ctx, dmg, _scratchHitPoint, _scratchHitDir, 0.45, 'BOSS_GROUND_SLAM_HIT', horizDist);
   return true;
 }

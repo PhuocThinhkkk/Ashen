@@ -14,7 +14,10 @@ export class DesktopInput {
   private readonly keys = new Set<string>();
   public mouseDeltaX = 0;
   public mouseDeltaY = 0;
+  public wheelDelta = 0;
   public isPointerLocked = false;
+  private lastClientX: number | null = null;
+  private lastClientY: number | null = null;
 
   private spacePressed = false;
   private spaceDownTime = 0;
@@ -35,6 +38,8 @@ export class DesktopInput {
   private boundOnMouseMove: (e: MouseEvent) => void;
   private boundOnPointerLockChange: () => void;
   private boundOnMouseDown: (e: MouseEvent) => void;
+  private boundOnWheel: (e: WheelEvent) => void;
+  private boundOnContextMenu: (e: MouseEvent) => void;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -45,12 +50,16 @@ export class DesktopInput {
     this.boundOnMouseMove = this.onMouseMove.bind(this);
     this.boundOnPointerLockChange = this.onPointerLockChange.bind(this);
     this.boundOnMouseDown = this.onMouseDown.bind(this);
+    this.boundOnWheel = this.onWheel.bind(this);
+    this.boundOnContextMenu = (e: MouseEvent) => e.preventDefault();
 
     window.addEventListener('keydown', this.boundOnKeyDown);
     window.addEventListener('keyup', this.boundOnKeyUp);
     window.addEventListener('mousemove', this.boundOnMouseMove);
     document.addEventListener('pointerlockchange', this.boundOnPointerLockChange);
     this.canvas.addEventListener('mousedown', this.boundOnMouseDown);
+    this.canvas.addEventListener('wheel', this.boundOnWheel, { passive: true });
+    this.canvas.addEventListener('contextmenu', this.boundOnContextMenu);
   }
 
   private onKeyDown(event: KeyboardEvent): void {
@@ -102,7 +111,24 @@ export class DesktopInput {
     if (this.isPointerLocked) {
       this.mouseDeltaX += event.movementX;
       this.mouseDeltaY += event.movementY;
+      this.lastClientX = null;
+      this.lastClientY = null;
+    } else if ((event.buttons & 2) !== 0 && event.target === this.canvas) {
+      // Unlocked Right-Mouse Drag fallback for free 360° orbit even without Pointer Lock
+      if (this.lastClientX !== null && this.lastClientY !== null) {
+        this.mouseDeltaX += event.clientX - this.lastClientX;
+        this.mouseDeltaY += event.clientY - this.lastClientY;
+      }
+      this.lastClientX = event.clientX;
+      this.lastClientY = event.clientY;
+    } else {
+      this.lastClientX = null;
+      this.lastClientY = null;
     }
+  }
+
+  private onWheel(event: WheelEvent): void {
+    this.wheelDelta += event.deltaY;
   }
 
   private onPointerLockChange(): void {
@@ -170,10 +196,19 @@ export class DesktopInput {
     this.mouseDeltaY = 0;
   }
 
+  public consumeWheelDelta(): number {
+    const d = this.wheelDelta;
+    this.wheelDelta = 0;
+    return d;
+  }
+
   public reset(): void {
     this.keys.clear();
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
+    this.wheelDelta = 0;
+    this.lastClientX = null;
+    this.lastClientY = null;
     this.spacePressed = false;
     this.spaceDownTime = 0;
     this.spaceHasSprinted = false;
@@ -192,5 +227,7 @@ export class DesktopInput {
     window.removeEventListener('mousemove', this.boundOnMouseMove);
     document.removeEventListener('pointerlockchange', this.boundOnPointerLockChange);
     this.canvas.removeEventListener('mousedown', this.boundOnMouseDown);
+    this.canvas.removeEventListener('wheel', this.boundOnWheel);
+    this.canvas.removeEventListener('contextmenu', this.boundOnContextMenu);
   }
 }

@@ -17,3 +17,7 @@ public/audio/presets.json
 
 # Test animation & raw asset packs (kept local until implemented)
 assets/test-assets/
+
+# Private skins (local overrides/custom models, never pushed or deployed)
+**/skins/priv/
+public/assets/models/skins-manifest.priv.json

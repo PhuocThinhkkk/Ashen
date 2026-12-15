@@ -1,16 +1,18 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from '../utils/ModelLoader';
 import { ModelLoader } from '../utils/ModelLoader';
 import { getAssetUrl } from '../utils/assetPath';
 import { HitboxVisualDebugger } from '../combat/HitboxVisualDebugger';
-import {
-  DEFAULT_PLAYER_WEAPON_SOCKET,
-  loadSocketConfig,
-  applyWeaponSocketTransform,
-} from '../combat/WeaponSocketConfig';
+import { DEFAULT_PLAYER_WEAPON_SOCKET } from '../combat/WeaponSocketConfig';
+import { assembleCharacterRig, attachWeaponToSocket } from '../utils/CharacterRigAssembler';
 import type { WeaponBladeSegment, BodyCapsule } from '../combat/WeaponCollisionSystem';
 import type { PlayerSyncData } from './NetworkManager';
 import type { VFXSystem } from '../systems/VFXSystem';
+import { forwardFromYawXZ, lerpYawTowards } from '../math/SpatialMath';
+
+const _remoteFwdScratch = new THREE.Vector3();
+const _remoteBaseScratch = new THREE.Vector3();
+const _remoteTipScratch = new THREE.Vector3();
 
 export class RemotePlayerProxy {
   public readonly group = new THREE.Group();
@@ -21,7 +23,8 @@ export class RemotePlayerProxy {
   public maxStamina = 100;
   public isInvulnerable = false;
   public isLoaded = false;
-  public modelId = 'samurai';
+  public isHitboxActive = false;
+  public modelId = 'ashen_knight';
 
   public targetPosition = new THREE.Vector3(0, 0, -7);
   public targetRotationY = Math.PI;
@@ -41,9 +44,8 @@ export class RemotePlayerProxy {
     size: new THREE.Vector3(0.28, 1.4, 0.28),
     offset: new THREE.Vector3(0, 0.7, 0),
   });
-  public isHitboxActive = false;
 
-  constructor(initialModelId = 'samurai') {
+  constructor(initialModelId = 'ashen_knight') {
     this.modelId = initialModelId;
     void this.loadModel(initialModelId);
   }
@@ -74,7 +76,7 @@ export class RemotePlayerProxy {
 
     // 1. Weapon GLB
     if (!this.swordObject) {
-      const loader = new GLTFLoader();
+      const loader = createGLTFLoader();
       const swordGltf = await loader.loadAsync(getAssetUrl('assets/weapons/chevalier_sword.glb'));
       this.swordObject = swordGltf.scene;
       this.swordObject.traverse((obj) => {
@@ -86,54 +88,29 @@ export class RemotePlayerProxy {
       this.swordObject.add(this.bladeTipLocator);
     }
 
-    // 2. Load Armature via ModelLoader
-    const gltf = await ModelLoader.loadModel('player', modelId);
-    this.modelScene = gltf.scene;
+    // 2. Load & assemble Armature via CharacterRigAssembler
+    const assembled = await assembleCharacterRig({
+      entityType: 'player',
+      modelId,
+      targetHeightMeters: 1.80,
+      applyDarkFantasyFixes: false,
+    });
+    const { skinEntry, gltf } = assembled;
+    this.modelScene = assembled.modelScene;
+    this.handBone = assembled.handBone;
+    this.mixer = assembled.mixer;
 
-    const rawBox = new THREE.Box3().setFromObject(this.modelScene);
-    const rawSize = new THREE.Vector3();
-    rawBox.getSize(rawSize);
-    const scaleFactor = 1.80 / (rawSize.y || 1);
-    this.modelScene.scale.set(scaleFactor, scaleFactor, scaleFactor);
-    this.modelScene.rotation.y = Math.PI;
-
-    this.modelScene.traverse((obj) => {
-      const lower = obj.name.toLowerCase();
-      if (
-        lower.includes('icosphere') ||
-        lower.includes('cylinder') ||
-        lower.includes('hand_shape') ||
-        lower.includes('plane')
-      ) {
-        obj.visible = false;
-      }
-      if (obj instanceof THREE.Mesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-      }
+    // 3. Attach weapon to RightHand socket bone
+    attachWeaponToSocket({
+      handBone: this.handBone,
+      weapon: this.swordObject,
+      socketStorageKey: 'player',
+      defaultSocket: DEFAULT_PLAYER_WEAPON_SOCKET,
+      skinSocket: skinEntry?.weaponSocket,
+      hitboxDebugger: this.hitboxDebugger,
     });
 
-    // 3. Locate RightHand socket bone
-    this.handBone = ModelLoader.findSocketBone(this.modelScene, [
-      'mixamorig:RightHand',
-      'mixamorigRightHand',
-      'RightHand',
-      'Palm.R',
-      'PalmR',
-      'MiddleHand.R',
-    ]);
-
-    if (this.handBone && this.swordObject) {
-      const socketCfg = loadSocketConfig('player', DEFAULT_PLAYER_WEAPON_SOCKET);
-      applyWeaponSocketTransform(this.swordObject, socketCfg);
-      this.handBone.add(this.swordObject);
-      this.hitboxDebugger.attachToBone(this.handBone);
-      this.handBone.updateMatrixWorld(true);
-      this.swordObject.updateMatrixWorld(true);
-    }
-
-    // 4. Setup Mixer
-    this.mixer = new THREE.AnimationMixer(this.modelScene);
+    // 4. Register animation clips on Mixer
     for (const clip of gltf.animations) {
       const action = this.mixer.clipAction(clip);
       this.actions.set(clip.name, action);
@@ -211,10 +188,7 @@ export class RemotePlayerProxy {
     // 1. Smooth hermite/lerp interpolation toward remote target
     this.group.position.lerp(this.targetPosition, Math.min(1.0, delta * 16.0));
 
-    let diff = this.targetRotationY - this.group.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    this.group.rotation.y += diff * Math.min(1.0, delta * 16.0);
+    this.group.rotation.y = lerpYawTowards(this.group.rotation.y, this.targetRotationY, delta * 16.0);
 
     // 2. Update animation mixer & matrices
     this.mixer?.update(delta);
@@ -235,21 +209,17 @@ export class RemotePlayerProxy {
   }
 
   public getWeaponBladeSegment(
-    outBase = new THREE.Vector3(),
-    outTip = new THREE.Vector3(),
+    outBase = _remoteBaseScratch,
+    outTip = _remoteTipScratch,
   ): WeaponBladeSegment {
     if (this.bladeBaseLocator.parent && this.bladeTipLocator.parent) {
       this.bladeBaseLocator.getWorldPosition(outBase);
       this.bladeTipLocator.getWorldPosition(outTip);
       return { base: outBase, tip: outTip, radius: 0.16 };
     }
-    const fwd = new THREE.Vector3(
-      -Math.sin(this.group.rotation.y),
-      0,
-      -Math.cos(this.group.rotation.y),
-    );
-    outBase.copy(this.group.position).add(new THREE.Vector3(0, 1.0, 0));
-    outTip.copy(outBase).addScaledVector(fwd, 1.4);
+    forwardFromYawXZ(this.group.rotation.y, _remoteFwdScratch);
+    outBase.set(this.group.position.x, this.group.position.y + 1.0, this.group.position.z);
+    outTip.copy(outBase).addScaledVector(_remoteFwdScratch, 1.4);
     return { base: outBase, tip: outTip, radius: 0.16 };
   }
 

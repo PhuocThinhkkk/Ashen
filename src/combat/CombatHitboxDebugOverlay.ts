@@ -3,6 +3,9 @@ import type { BodyCapsule, WeaponBladeSegment } from './WeaponCollisionSystem';
 import type { BossCharacter } from '../entities/BossCharacter';
 import type { PlayerCharacter } from '../entities/PlayerCharacter';
 import { BOSS_CONFIG } from '../entities/boss/BossAI';
+import { forwardFromYawXZ } from '../math/SpatialMath';
+
+const _debugFwdScratch = new THREE.Vector3();
 
 const COLOR_ACTIVE_YELLOW = new THREE.Color(0xffff00);
 const COLOR_IDLE_YELLOW = new THREE.Color(0xccb800);
@@ -301,13 +304,12 @@ export class CombatHitboxDebugOverlay {
       (this.slamOuterRing.material as THREE.LineBasicMaterial).opacity = Math.min(1.0, this.slamFlashTimer * 2.0);
       (this.slamInnerRing.material as THREE.LineBasicMaterial).opacity = Math.min(0.75, this.slamFlashTimer * 1.5);
     } else if (boss.currentAttack?.animationClip === 'attack_jump' && boss.state !== 'recovery') {
-      const fwdX = -Math.sin(boss.group.rotation.y);
-      const fwdZ = -Math.cos(boss.group.rotation.y);
+      forwardFromYawXZ(boss.group.rotation.y, _debugFwdScratch);
       this.slamAoeGroup.visible = true;
       this.slamAoeGroup.position.set(
-        boss.group.position.x + fwdX * BOSS_CONFIG.jumpSlamForwardOffset,
+        boss.group.position.x + _debugFwdScratch.x * BOSS_CONFIG.jumpSlamForwardOffset,
         0.04,
-        boss.group.position.z + fwdZ * BOSS_CONFIG.jumpSlamForwardOffset,
+        boss.group.position.z + _debugFwdScratch.z * BOSS_CONFIG.jumpSlamForwardOffset,
       );
       this.slamAoeGroup.scale.setScalar(BOSS_CONFIG.jumpSlamAoeRadius);
       (this.slamOuterRing.material as THREE.LineBasicMaterial).opacity = 0.4;

@@ -1,0 +1,26 @@
+{
+  "id": "ashen_knight",
+  "name": "Ashen Knight",
+  "description": "Weathered sanctuary plate paired with a flowing crimson-trimmed mantle.",
+  "role": "player",
+  "classId": "knight",
+  "weaponSocket": {
+    "posX": -31.7,
+    "posY": 23.0,
+    "posZ": -3.3,
+    "rotX": -80.0,
+    "rotY": -72.0,
+    "rotZ": 174.0,
+    "scale": 53.0
+  },
+  "potionSocket": {
+    "posX": -3.3,
+    "posY": 16.4,
+    "posZ": -3.3,
+    "rotX": -96.0,
+    "rotY": 95.0,
+    "rotZ": 84.0,
+    "scale": 20.0
+  },
+  "colliderScale": 1.0
+}

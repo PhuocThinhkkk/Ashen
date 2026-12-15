@@ -46,6 +46,10 @@ export function installGameTestHooks(game: Game): void {
     },
     hideDebugUi: (_hidden: boolean) => {
       g.settingsModal.close();
+      g.characterSelectionModal.close();
+    },
+    openCharacterSelection: () => {
+      g.openCharacterSelection();
     },
     toggleHitboxDebug: (visible?: boolean) => {
       return g.toggleHitboxDebug(visible);
@@ -99,21 +103,21 @@ export function installGameTestHooks(game: Game): void {
       isAirborneAttack: g.player.isAirborneAttack,
       tiltAngle: g.player.currentTiltAngle,
       posY: g.player.group.position.y,
-      upperClip: g.player.currentUpperActionName,
-      lowerClip: g.player.currentLowerActionName,
+      upperClip: g.player.animator.currentUpperActionName,
+      lowerClip: g.player.animator.currentLowerActionName,
     }),
     getPlayerDrinkDiagnostics: () => {
-      const drinkAction = g.player.upperActions.get('drinking');
+      const drinkAction = g.player.animator.upperActions.get('drinking');
       return {
-        isDrinking: g.player.isDrinking,
-        drinkTimer: g.player.drinkTimer,
-        hasHealed: g.player.hasHealedDuringDrink,
-        healCharges: g.player.healCharges,
-        maxHealCharges: g.player.maxHealCharges,
+        isDrinking: g.player.combatState.isDrinking,
+        drinkTimer: g.player.combatState.drinkTimer,
+        hasHealed: g.player.combatState.hasHealedDuringDrink,
+        healCharges: g.player.combatState.healCharges,
+        maxHealCharges: g.player.combatState.maxHealCharges,
         hp: g.player.hp,
         flaskVisible: g.player.flaskMesh ? g.player.flaskMesh.visible : false,
-        upperClip: g.player.currentUpperActionName,
-        lowerClip: g.player.currentLowerActionName,
+        upperClip: g.player.animator.currentUpperActionName,
+        lowerClip: g.player.animator.currentLowerActionName,
         actionTime: drinkAction ? drinkAction.time : -1,
         actionDuration: drinkAction ? drinkAction.getClip().duration : -1,
         actionWeight: drinkAction ? drinkAction.getEffectiveWeight() : -1,
@@ -134,36 +138,36 @@ export function installGameTestHooks(game: Game): void {
       attackCooldown: g.boss.ai.attackCooldown,
       strafeDir: g.boss.ai.strafeDir,
       isAttackActiveFrames: g.boss.ai.isAttackActiveFrames,
-      locomotionWeights: { ...g.boss.currentWeights },
-      locomotionMasterWeight: g.boss.locomotionMasterWeight,
-      activeClip: g.boss.currentActionName,
-      upperClip: g.boss.currentUpperActionName,
-      lowerClip: g.boss.currentLowerActionName,
-      turnDirection: g.boss.turnDirection,
+      locomotionWeights: { ...g.boss.locomotion.currentWeights },
+      locomotionMasterWeight: g.boss.locomotion.locomotionMasterWeight,
+      activeClip: g.boss.bodyController.currentActionName,
+      upperClip: g.boss.bodyController.currentUpperActionName,
+      lowerClip: g.boss.bodyController.currentLowerActionName,
+      turnDirection: g.boss.bodyController.turnDirection,
       yaw: g.boss.group.rotation.y,
-      strafeLeftTime: g.boss.strafeLeftAction?.time ?? 0,
-      strafeRightTime: g.boss.strafeRightAction?.time ?? 0,
-      turnLeftTime: g.boss.turnLeftAction?.time ?? 0,
-      turnRightTime: g.boss.turnRightAction?.time ?? 0,
-      runTime: g.boss.runAction?.time ?? 0,
+      strafeLeftTime: g.boss.locomotion.strafeLeftAction?.time ?? 0,
+      strafeRightTime: g.boss.locomotion.strafeRightAction?.time ?? 0,
+      turnLeftTime: g.boss.bodyController.turnLayer.turnLeftAction?.time ?? 0,
+      turnRightTime: g.boss.bodyController.turnLayer.turnRightAction?.time ?? 0,
+      runTime: g.boss.locomotion.runAction?.time ?? 0,
       repositionCooldown: g.boss.ai.repositionCooldown,
       recentHitCount: g.boss.ai.recentHitTimestamps.length,
-      isRepositionActive: g.boss.isRepositionActive,
-      activeDodgeDirection: g.boss.activeDodgeDirection,
-      dodgeActionRunning: !!g.boss.activeDodgeLowerAction?.isRunning(),
-      repositionUpperWeight: g.boss.repositionUpperGuardAction?.getEffectiveWeight() ?? 0,
-      repositionLowerWeight: g.boss.activeDodgeLowerAction?.getEffectiveWeight() ?? 0,
+      isRepositionActive: g.boss.locomotion.isRepositionActive,
+      activeDodgeDirection: g.boss.bodyController.repositionLayer.activeDodgeDirection,
+      dodgeActionRunning: !!g.boss.bodyController.repositionLayer.activeDodgeLowerAction?.isRunning(),
+      repositionUpperWeight: g.boss.bodyController.repositionLayer.repositionUpperGuardAction?.getEffectiveWeight() ?? 0,
+      repositionLowerWeight: g.boss.bodyController.repositionLayer.activeDodgeLowerAction?.getEffectiveWeight() ?? 0,
       leftHandGripDistance: g.boss.getLeftHandGripDistance(),
       twoHandIKWeight: g.boss.twoHandIK.gripWeight,
       hitboxDebugVisible: g.hitboxDebugOverlay.isVisible,
       locomotionWeightSum:
-        (g.boss.idleAction?.isRunning() ? g.boss.idleAction.getEffectiveWeight() : 0) +
-        (g.boss.walkForwardAction?.isRunning() ? g.boss.walkForwardAction.getEffectiveWeight() : 0) +
-        (g.boss.walkBackAction?.isRunning() ? g.boss.walkBackAction.getEffectiveWeight() : 0) +
-        (g.boss.strafeLeftAction?.isRunning() ? g.boss.strafeLeftAction.getEffectiveWeight() : 0) +
-        (g.boss.strafeRightAction?.isRunning() ? g.boss.strafeRightAction.getEffectiveWeight() : 0) +
-        (g.boss.runAction?.isRunning() ? g.boss.runAction.getEffectiveWeight() : 0),
-      fullBodyActionRunningCount: Array.from((g.boss.actions as Map<string, THREE.AnimationAction>).values()).filter(
+        (g.boss.locomotion.idleAction?.isRunning() ? g.boss.locomotion.idleAction.getEffectiveWeight() : 0) +
+        (g.boss.locomotion.walkForwardAction?.isRunning() ? g.boss.locomotion.walkForwardAction.getEffectiveWeight() : 0) +
+        (g.boss.locomotion.walkBackAction?.isRunning() ? g.boss.locomotion.walkBackAction.getEffectiveWeight() : 0) +
+        (g.boss.locomotion.strafeLeftAction?.isRunning() ? g.boss.locomotion.strafeLeftAction.getEffectiveWeight() : 0) +
+        (g.boss.locomotion.strafeRightAction?.isRunning() ? g.boss.locomotion.strafeRightAction.getEffectiveWeight() : 0) +
+        (g.boss.locomotion.runAction?.isRunning() ? g.boss.locomotion.runAction.getEffectiveWeight() : 0),
+      fullBodyActionRunningCount: Array.from((g.boss.bodyController.actions as Map<string, THREE.AnimationAction>).values()).filter(
         (a) => a.isRunning() && a.enabled && a.getEffectiveWeight() > 0.05,
       ).length,
     }),
@@ -233,5 +237,18 @@ export function installGameTestHooks(game: Game): void {
     transitionToBossPhase2: () => g.audio.transitionToBossPhase2(),
     getMobileDeviceController: () => g.mobileDeviceController,
     getAudioDiagnostics: () => g.audio.getAudioDiagnostics(),
+    getCloakDiagnostics: () => ({
+      player: g.player.getCloakDiagnostics(),
+      boss: g.boss.getCloakDiagnostics(),
+    }),
+    setCameraOrbit: (yaw: number, pitch: number, dist?: number) => {
+      g.cameraRig.yaw = yaw;
+      g.cameraRig.pitch = pitch;
+      if (typeof dist === 'number') {
+        g.cameraRig.distance = dist;
+      }
+      g.cameraRig.snapTo(g.player.group.position, g.arena.radius);
+      g.render();
+    },
   };
 }

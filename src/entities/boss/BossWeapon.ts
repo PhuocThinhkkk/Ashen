@@ -1,8 +1,14 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGLTFLoader } from '../../utils/ModelLoader';
 import { getAssetUrl } from '../../utils/assetPath';
 import type { WeaponBladeSegment } from '../../combat/WeaponCollisionSystem';
 import { VFXTextureFactory } from '../../vfx/VFXTextureFactory';
+import { BOSS_PHASE2_SWORD_VFX_CONFIG } from '../../config/bossAttackConfig';
+
+const _weaponFallbackPos = new THREE.Vector3();
+const _weaponFallbackBase = new THREE.Vector3();
+const _weaponFallbackTip = new THREE.Vector3();
+const _weaponFallbackFwd = new THREE.Vector3();
 
 export class BossWeapon {
   public readonly greatswordGroup = new THREE.Group();
@@ -20,6 +26,8 @@ export class BossWeapon {
   // Phase 2 Yellow Lightning-Flame Aura
   public isPhase2FlameActive = false;
   private auraGroup: THREE.Group | null = null;
+  private auraGeometry: THREE.PlaneGeometry | null = null;
+  private sparkGeometry: THREE.PlaneGeometry | null = null;
   private auraMaterial: THREE.MeshBasicMaterial | null = null;
   private sparkMaterial: THREE.MeshBasicMaterial | null = null;
   private bladePointLight: THREE.PointLight | null = null;
@@ -27,7 +35,7 @@ export class BossWeapon {
   private sparkTexture: THREE.Texture | null = null;
   private auraTimer = 0;
 
-  private readonly loader = new GLTFLoader();
+  private readonly loader = createGLTFLoader();
 
   constructor() {
     this.bladeMaterial = new THREE.MeshStandardMaterial({
@@ -58,32 +66,33 @@ export class BossWeapon {
   }
 
   private initPhase2Aura(): void {
+    const cfg = BOSS_PHASE2_SWORD_VFX_CONFIG;
     this.auraGroup = new THREE.Group();
     this.auraGroup.name = 'BossPhase2FlameAura';
     this.auraGroup.visible = false;
 
-    // Geometry centered between base (0.25) and tip (1.72): height 1.48, center 0.985
-    const planeGeo = new THREE.PlaneGeometry(0.38, 1.48);
-    planeGeo.translate(0, 0.985, 0);
+    // Geometry centered between base (0.25) and tip (1.72)
+    this.auraGeometry = new THREE.PlaneGeometry(cfg.auraPlaneWidth, cfg.auraPlaneHeight);
+    this.auraGeometry.translate(0, cfg.auraCenterY, 0);
 
     const factory = VFXTextureFactory.getInstance();
     this.flameTexture = factory.getFlameBurstTexture().clone();
     this.flameTexture.wrapS = THREE.RepeatWrapping;
     this.flameTexture.wrapT = THREE.RepeatWrapping;
-    this.flameTexture.repeat.set(1, 2);
+    this.flameTexture.repeat.set(1, cfg.flameRepeatY);
 
     this.auraMaterial = new THREE.MeshBasicMaterial({
       map: this.flameTexture,
-      color: new THREE.Color(0xffcc22),
+      color: new THREE.Color(cfg.flameColor),
       transparent: true,
-      opacity: 0.85,
+      opacity: cfg.flameBaseOpacity,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
 
-    const mesh1 = new THREE.Mesh(planeGeo, this.auraMaterial);
-    const mesh2 = new THREE.Mesh(planeGeo, this.auraMaterial);
+    const mesh1 = new THREE.Mesh(this.auraGeometry, this.auraMaterial);
+    const mesh2 = new THREE.Mesh(this.auraGeometry, this.auraMaterial);
     mesh2.rotation.y = Math.PI * 0.5;
     this.auraGroup.add(mesh1, mesh2);
 
@@ -94,75 +103,99 @@ export class BossWeapon {
 
     this.sparkMaterial = new THREE.MeshBasicMaterial({
       map: this.sparkTexture,
-      color: new THREE.Color(0xffffff),
+      color: new THREE.Color(cfg.sparkColor),
       transparent: true,
-      opacity: 0.7,
+      opacity: cfg.sparkBaseOpacity,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
 
-    const sparkGeo = new THREE.PlaneGeometry(0.42, 1.5);
-    sparkGeo.translate(0, 0.985, 0);
-    const sparkMesh1 = new THREE.Mesh(sparkGeo, this.sparkMaterial);
-    const sparkMesh2 = new THREE.Mesh(sparkGeo, this.sparkMaterial);
+    this.sparkGeometry = new THREE.PlaneGeometry(cfg.sparkPlaneWidth, cfg.sparkPlaneHeight);
+    this.sparkGeometry.translate(0, cfg.auraCenterY, 0);
+    const sparkMesh1 = new THREE.Mesh(this.sparkGeometry, this.sparkMaterial);
+    const sparkMesh2 = new THREE.Mesh(this.sparkGeometry, this.sparkMaterial);
     sparkMesh2.rotation.y = Math.PI * 0.5;
     this.auraGroup.add(sparkMesh1, sparkMesh2);
 
-    // Dynamic point light along the sword blade
-    this.bladePointLight = new THREE.PointLight(0xffaa11, 2.6, 5.5, 1.5);
-    this.bladePointLight.position.set(0, 1.05, 0);
+    // Pre-warm point light directly on weapon group at intensity 0 (never cast shadows or toggle visible mid-fight)
+    this.bladePointLight = new THREE.PointLight(
+      cfg.pointLightColor,
+      0,
+      cfg.pointLightDistance,
+      cfg.pointLightDecay,
+    );
+    this.bladePointLight.position.set(0, cfg.pointLightY, 0);
     this.bladePointLight.castShadow = false;
-    this.bladePointLight.visible = false;
-    this.auraGroup.add(this.bladePointLight);
+    this.bladePointLight.visible = cfg.pointLightEnabled;
+    this.greatswordGroup.add(this.bladePointLight);
 
     this.greatswordGroup.add(this.auraGroup);
+  }
+
+  public setPrewarmAuraVisible(visible: boolean): void {
+    if (this.auraGroup) {
+      this.auraGroup.visible = visible || this.isPhase2FlameActive;
+    }
+    if (this.bladePointLight) {
+      this.bladePointLight.intensity = visible || this.isPhase2FlameActive
+        ? BOSS_PHASE2_SWORD_VFX_CONFIG.pointLightIntensity
+        : 0;
+    }
   }
 
   public enablePhase2LightningFlame(): void {
     this.isPhase2FlameActive = true;
     if (this.auraGroup) this.auraGroup.visible = true;
-    if (this.bladePointLight) this.bladePointLight.visible = true;
+    if (this.bladePointLight) {
+      this.bladePointLight.visible = BOSS_PHASE2_SWORD_VFX_CONFIG.pointLightEnabled;
+      this.bladePointLight.intensity = BOSS_PHASE2_SWORD_VFX_CONFIG.pointLightEnabled
+        ? BOSS_PHASE2_SWORD_VFX_CONFIG.pointLightIntensity
+        : 0;
+    }
     this.applyPhase2FlameMaterial();
   }
 
   public disablePhase2LightningFlame(): void {
     this.isPhase2FlameActive = false;
     if (this.auraGroup) this.auraGroup.visible = false;
-    if (this.bladePointLight) this.bladePointLight.visible = false;
+    if (this.bladePointLight) {
+      this.bladePointLight.intensity = 0;
+    }
     this.bladeMaterial.emissive.copy(this.defaultEmissive);
     this.bladeMaterial.emissiveIntensity = this.defaultEmissiveIntensity;
   }
 
   private applyPhase2FlameMaterial(): void {
     if (!this.bladeMaterial) return;
-    this.bladeMaterial.emissive.setHex(0xffaa00);
-    this.bladeMaterial.emissiveIntensity = 2.8;
+    this.bladeMaterial.emissive.setHex(BOSS_PHASE2_SWORD_VFX_CONFIG.bladeEmissiveColor);
+    this.bladeMaterial.emissiveIntensity = BOSS_PHASE2_SWORD_VFX_CONFIG.bladeEmissiveIntensity;
   }
 
   public update(delta: number): void {
     if (!this.isPhase2FlameActive) return;
+    const cfg = BOSS_PHASE2_SWORD_VFX_CONFIG;
     this.auraTimer += delta;
 
     if (this.flameTexture) {
-      this.flameTexture.offset.y = (this.auraTimer * 3.2) % 1.0;
+      this.flameTexture.offset.y = (this.auraTimer * cfg.flameScrollSpeed) % 1.0;
     }
     if (this.sparkTexture) {
-      this.sparkTexture.offset.y = (this.auraTimer * 6.5 + Math.sin(this.auraTimer * 20.0) * 0.1) % 1.0;
+      this.sparkTexture.offset.y = (this.auraTimer * cfg.sparkScrollSpeed + Math.sin(this.auraTimer * 20.0) * 0.1) % 1.0;
     }
 
-    const flicker = Math.sin(this.auraTimer * 26.0) * 0.15 + (Math.random() - 0.5) * 0.08;
+    const flicker = Math.sin(this.auraTimer * 26.0) * 0.15 + Math.cos(this.auraTimer * 43.0) * 0.05;
     if (this.auraMaterial) {
       this.auraMaterial.opacity = THREE.MathUtils.clamp(0.82 + flicker, 0.5, 1.0);
     }
     if (this.sparkMaterial) {
-      this.sparkMaterial.opacity = Math.random() > 0.35 ? 0.85 : 0.25;
+      this.sparkMaterial.opacity = Math.sin(this.auraTimer * 37.0) > -0.2 ? 0.85 : 0.25;
     }
-    if (this.bladePointLight) {
-      this.bladePointLight.intensity = Math.max(1.8, 2.6 + flicker * 1.6);
+    if (this.bladePointLight && this.bladePointLight.visible) {
+      this.bladePointLight.intensity = Math.max(1.8, cfg.pointLightIntensity + flicker * 1.6);
     }
     if (this.bladeMaterial) {
-      this.bladeMaterial.emissiveIntensity = Math.max(2.0, 2.8 + flicker * 0.9);
+      this.bladeMaterial.emissiveIntensity = Math.max(2.0, cfg.bladeEmissiveIntensity + flicker * 0.9);
     }
   }
 
@@ -197,32 +230,32 @@ export class BossWeapon {
     this.greatswordGroup.add(this.swordObject);
   }
 
-  public getBladeHitboxWorldPosition(target: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
-    this.bladeHitbox.updateMatrixWorld(true);
+  public getBladeHitboxWorldPosition(target: THREE.Vector3 = _weaponFallbackPos): THREE.Vector3 {
+    this.bladeHitbox.updateMatrixWorld(false);
     return this.bladeHitbox.getWorldPosition(target);
   }
 
   public getWeaponBladeSegment(
     groupPos: THREE.Vector3,
     groupRotationY: number,
-    outBase = new THREE.Vector3(),
-    outTip = new THREE.Vector3(),
+    outBase: THREE.Vector3 = _weaponFallbackBase,
+    outTip: THREE.Vector3 = _weaponFallbackTip,
   ): WeaponBladeSegment {
     if (this.bladeBaseLocator.parent && this.bladeTipLocator.parent) {
-      this.bladeBaseLocator.updateMatrixWorld(true);
-      this.bladeTipLocator.updateMatrixWorld(true);
+      this.bladeBaseLocator.updateMatrixWorld(false);
+      this.bladeTipLocator.updateMatrixWorld(false);
       this.bladeBaseLocator.getWorldPosition(outBase);
       this.bladeTipLocator.getWorldPosition(outTip);
-      return { base: outBase, tip: outTip, radius: 0.36 };
+      return { base: outBase, tip: outTip, radius: 0.43 };
     }
-    const fwd = new THREE.Vector3(
+    _weaponFallbackFwd.set(
       -Math.sin(groupRotationY),
       0,
       -Math.cos(groupRotationY),
     );
-    outBase.copy(groupPos).add(new THREE.Vector3(0, 1.2, 0));
-    outTip.copy(outBase).addScaledVector(fwd, 2.5);
-    return { base: outBase, tip: outTip, radius: 0.36 };
+    outBase.set(groupPos.x, groupPos.y + 1.44, groupPos.z);
+    outTip.copy(outBase).addScaledVector(_weaponFallbackFwd, 3.0);
+    return { base: outBase, tip: outTip, radius: 0.43 };
   }
 
   public resetMaterialColor(): void {
@@ -232,6 +265,8 @@ export class BossWeapon {
 
   public dispose(): void {
     this.disablePhase2LightningFlame();
+    if (this.auraGeometry) this.auraGeometry.dispose();
+    if (this.sparkGeometry) this.sparkGeometry.dispose();
     if (this.auraMaterial) this.auraMaterial.dispose();
     if (this.sparkMaterial) this.sparkMaterial.dispose();
     if (this.flameTexture) this.flameTexture.dispose();

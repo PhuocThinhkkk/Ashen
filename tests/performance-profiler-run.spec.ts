@@ -14,7 +14,7 @@ test.describe('Real-Time Combat Performance Profiler & Stress Test', () => {
     });
 
     console.log('Navigating to http://127.0.0.1:5188 ...');
-    await page.goto('/');
+    await page.goto('/?quickstart=1');
     await expect(page.locator('#game-canvas')).toBeVisible();
 
     // 1. Wait for match preparation and prewarm to complete
@@ -157,6 +157,35 @@ test.describe('Real-Time Combat Performance Profiler & Stress Test', () => {
     });
     await page.waitForTimeout(2200);
 
+    // 11b. Phase 9b: Boss Slide Cleave & Phase 2 Transition (Roar + Sword Flame + PointLight)
+    console.log('Phase 9b: Boss Slide Cleave & Phase 2 Roar + VFX...');
+    await page.evaluate(() => {
+      const hooks = window.__THREE_GAME_TEST_HOOKS__;
+      if (hooks) {
+        hooks.getProfiler?.().markCombatEvent('BOSS_SLIDE_ATTACK');
+        hooks.triggerBossAttack?.('slide');
+      }
+    });
+    await page.waitForTimeout(1200);
+
+    await page.evaluate(() => {
+      const hooks = window.__THREE_GAME_TEST_HOOKS__;
+      if (hooks) {
+        hooks.getProfiler?.().markCombatEvent('BOSS_PHASE2_ROAR_AND_FLAME');
+        hooks.setState?.('boss_phase2');
+      }
+    });
+    await page.waitForTimeout(1800);
+
+    await page.evaluate(() => {
+      const hooks = window.__THREE_GAME_TEST_HOOKS__;
+      if (hooks) {
+        hooks.getProfiler?.().markCombatEvent('BOSS_PHASE2_SLIDE_AND_SPIN');
+        hooks.triggerBossAttack?.('slide');
+      }
+    });
+    await page.waitForTimeout(1200);
+
     // 12. Phase 10: Extreme Stress VFX Burst (Overlapping particles, decals, ribbons)
     console.log('Phase 10: Extreme Stress Chaos (Multi-VFX Overlap)...');
     await page.evaluate(() => {
@@ -206,6 +235,7 @@ test.describe('Real-Time Combat Performance Profiler & Stress Test', () => {
     console.log('COMBAT PERFORMANCE DIAGNOSTIC REPORT:');
     console.log(`Total Recorded Frames: ${samples.length}`);
     console.log(`Average Engine Framerate: ${snap.avgFps} FPS (avg frame work: ${snap.avgFrameTimeMs} ms)`);
+    console.log(`Average Wall-Clock Framerate: ${snap.avgWallFps} FPS (current: ${snap.wallFps} FPS)`);
     console.log(`1% Low Framerate: ${snap.onePercentLowFps} FPS`);
     console.log(`Spikes > 25ms (< 40 FPS): ${snap.spikeCount25ms}`);
     console.log(`Spikes > 33.3ms (< 30 FPS): ${snap.spikeCount33ms}`);

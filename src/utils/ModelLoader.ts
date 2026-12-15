@@ -1,20 +1,37 @@
 import * as THREE from 'three';
 import { GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { SkinRegistry } from '../config/skins/SkinRegistry';
+import type { SkinEntry } from '../config/skins/SkinTypes';
 import { getAssetUrl } from './assetPath';
 export { splitClipByBodyPart, isLowerBodyBone } from './AnimationSplitter';
 
 export type EntityType = 'player' | 'boss';
 
+const sharedDracoLoader = new DRACOLoader();
+sharedDracoLoader.setDecoderPath(getAssetUrl('draco/'));
+
+export function createGLTFLoader(): GLTFLoader {
+  const loader = new GLTFLoader();
+  loader.setDRACOLoader(sharedDracoLoader);
+  return loader;
+}
+
 export class ModelLoader {
-  private static readonly loader = new GLTFLoader();
+  private static readonly loader = createGLTFLoader();
+
+  public static getSkinEntry(type: EntityType, id: string): SkinEntry | null {
+    return SkinRegistry.resolveSkin(type, id);
+  }
 
   /**
-   * Resolves the standardized public asset URL for a given entity type and ID.
-   * Example:
-   *   getModelUrl('player', 'knight')  -> '/assets/models/players/knight.glb'
-   *   getModelUrl('boss', 'titan')     -> '/assets/models/bosses/titan.glb'
+   * Resolves the standardized public asset URL for a given entity type and skin/class ID.
    */
   public static getModelUrl(type: EntityType, id: string): string {
+    const resolved = SkinRegistry.resolveSkin(type, id);
+    if (resolved) {
+      return resolved.modelUrl;
+    }
     const category = type === 'boss' ? 'bosses' : `${type}s`;
     return getAssetUrl(`assets/models/${category}/${id}.glb`);
   }
@@ -209,10 +226,17 @@ export class ModelLoader {
           const v = track.values;
           const x0 = v[0];
           const y0 = v[1];
+          const z0 = v[2];
+          // Upright GLB rigs have Hips.Y as vertical height (|y0| >= |z0|);
+          // 90°-rotated Mixamo FBX armatures have Hips.Z as vertical height.
+          const yIsVertical = Math.abs(y0) >= Math.abs(z0);
           for (let i = 0; i < v.length; i += 3) {
-            v[i] = x0;      // Lock lateral X
-            v[i + 1] = y0;  // Lock forward/backward horizontal translation Y
-            // v[i + 2] is Z (vertical height) - preserved for natural hips jumping/bobbing
+            v[i] = x0; // Lock lateral X
+            if (yIsVertical) {
+              v[i + 2] = z0; // Lock horizontal forward/backward Z, preserve vertical Y
+            } else {
+              v[i + 1] = y0; // Lock horizontal forward/backward Y, preserve vertical Z
+            }
           }
         }
       }

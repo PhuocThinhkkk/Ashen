@@ -484,12 +484,11 @@
           <div class="diag-line" id="boss-info">Boss: -</div>
           <div class="diag-line" id="weapon-info">Weapon Socket: -</div>
 
-          <!-- Model Selection -->
+          <!-- Model Selection (populated dynamically from SkinRegistry) -->
           <div style="display: flex; align-items: center; gap: 6px; margin: 6px 0;">
-            <span style="font-size: 11px; color: #a0988c;">Model:</span>
+            <span style="font-size: 11px; color: #a0988c;">Skin:</span>
             <div class="btn-group" id="player-model-buttons">
-              <button class="btn-util active" data-model="knight">Knight</button>
-              <button class="btn-util" data-model="samurai">Samurai</button>
+              <button class="btn-util active" data-model="ashen_knight">Ashen Knight</button>
             </div>
           </div>
 
@@ -638,17 +637,17 @@
           <div id="socket-controls-container">
             <div class="slider-row">
               <span class="slider-label">Pos X:</span>
-              <input type="range" id="inp-pos-x" class="slider-input" min="-50" max="60" step="0.1" value="-14.3" />
+              <input type="range" id="inp-pos-x" class="slider-input" min="-200" max="200" step="0.1" value="-14.3" />
               <span id="val-pos-x" class="slider-val">-14.3</span>
             </div>
             <div class="slider-row">
               <span class="slider-label">Pos Y (Palm):</span>
-              <input type="range" id="inp-pos-y" class="slider-input" min="-50" max="80" step="0.1" value="21.5" />
+              <input type="range" id="inp-pos-y" class="slider-input" min="-200" max="200" step="0.1" value="21.5" />
               <span id="val-pos-y" class="slider-val">21.5</span>
             </div>
             <div class="slider-row">
               <span class="slider-label">Pos Z:</span>
-              <input type="range" id="inp-pos-z" class="slider-input" min="-50" max="50" step="0.1" value="10.1" />
+              <input type="range" id="inp-pos-z" class="slider-input" min="-200" max="200" step="0.1" value="10.1" />
               <span id="val-pos-z" class="slider-val">10.1</span>
             </div>
             <div class="slider-row">
@@ -668,7 +667,7 @@
             </div>
             <div class="slider-row">
               <span class="slider-label">Scale:</span>
-              <input type="range" id="inp-scale" class="slider-input" min="1" max="200" step="0.5" value="18" />
+              <input type="range" id="inp-scale" class="slider-input" min="1" max="500" step="0.5" value="18" />
               <span id="val-scale" class="slider-val">18</span>
             </div>
           </div>

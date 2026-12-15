@@ -1,29 +1,17 @@
 import { SettingsManager } from '../systems/SettingsManager';
 import { PerformanceProfiler } from '../systems/PerformanceProfiler';
+import { UI_ICONS } from './icons';
 import type { ModelOption, UnifiedSettingsModalConfig, SettingsTabId, TabRenderContext } from './settings/types';
-import { renderVfxTab } from './settings/VfxTab';
-import { renderPerformanceTab, updateTelemetryValues } from './settings/PerformanceTab';
-import { renderGraphicsTab } from './settings/GraphicsTab';
+import { updateTelemetryValues } from './settings/PerformanceTab';
 import { renderModelsTab } from './settings/ModelsTab';
-import { renderGameplayTab } from './settings/GameplayTab';
-import { renderGeneralTab } from './settings/GeneralTab';
-import { renderMultiplayerTab } from './settings/MultiplayerTab';
-import { renderAudioTab } from './settings/AudioTab';
+import { SETTINGS_TABS, SETTINGS_TAB_MAP } from './settings/tabRegistry';
 
 export type { ModelOption, UnifiedSettingsModalConfig };
-
-const ICONS = {
-  GEAR: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`,
-  CLOSE: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`,
-  RECORD: `<svg class="ui-icon rec-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"></circle></svg>`,
-  CLEAR: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>`,
-  EXPORT: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`,
-};
 
 export class UnifiedSettingsModal {
   private container: HTMLElement;
   private isOpen = false;
-  private activeTab: SettingsTabId = 'vfx';
+  private activeTab: SettingsTabId = 'graphics';
   private config: UnifiedSettingsModalConfig;
   private settingsManager = SettingsManager.getInstance();
   private profiler = PerformanceProfiler.getInstance();
@@ -33,6 +21,7 @@ export class UnifiedSettingsModal {
   private triggerBtn: HTMLButtonElement | null = null;
   private modalEl: HTMLElement | null = null;
   private tabContentEl: HTMLElement | null = null;
+  private keydownHandler: ((e: KeyboardEvent) => void) | null = null;
 
   constructor(config: UnifiedSettingsModalConfig) {
     this.config = config;
@@ -47,14 +36,20 @@ export class UnifiedSettingsModal {
     if (!this.triggerBtn) {
       this.triggerBtn = document.createElement('button');
       this.triggerBtn.id = 'game-settings-btn';
-      this.triggerBtn.className = 'unified-settings-btn';
-      this.triggerBtn.innerHTML = `${ICONS.GEAR} <span>SETTINGS</span>`;
+      this.triggerBtn.className = 'unified-settings-btn icon-only';
+      this.triggerBtn.setAttribute('aria-label', 'Settings');
+      this.triggerBtn.setAttribute('title', 'Settings');
+      this.triggerBtn.innerHTML = UI_ICONS.GEAR;
       this.container.appendChild(this.triggerBtn);
     }
 
     this.triggerBtn.addEventListener('click', () => {
       this.toggle();
     });
+
+    const navHtml = SETTINGS_TABS.map(
+      (t) => `<button class="settings-tab-btn" data-tab="${t.id}"><span class="tab-num">${t.numeral}</span> ${t.label}</button>`,
+    ).join('');
 
     // 2. Build Modal Structure
     this.modalEl = document.createElement('div');
@@ -71,20 +66,13 @@ export class UnifiedSettingsModal {
             <span class="settings-badge">SANCTUARY ARCHITECTURE</span>
             <h2 class="settings-main-title">SETTINGS & TELEMETRY</h2>
           </div>
-          <button id="settings-close-btn" class="settings-close-btn" aria-label="Close Settings">${ICONS.CLOSE}</button>
+          <button id="settings-close-btn" class="settings-close-btn" aria-label="Close Settings">${UI_ICONS.CLOSE}</button>
         </header>
 
         <div class="settings-modal-body">
           <aside class="settings-sidebar">
             <nav class="settings-tabs" role="tablist" aria-label="Settings Categories">
-              <button class="settings-tab-btn" data-tab="vfx"><span class="tab-num">I</span> VFX CONFIG</button>
-              <button class="settings-tab-btn" data-tab="performance"><span class="tab-num">II</span> DIAGNOSTICS</button>
-              <button class="settings-tab-btn" data-tab="graphics"><span class="tab-num">III</span> GRAPHICS</button>
-              <button class="settings-tab-btn" data-tab="models"><span class="tab-num">IV</span> COMBATANTS</button>
-              <button class="settings-tab-btn" data-tab="gameplay"><span class="tab-num">V</span> KINEMATICS</button>
-              <button class="settings-tab-btn" data-tab="general"><span class="tab-num">VI</span> SYSTEM</button>
-              <button class="settings-tab-btn" data-tab="multiplayer"><span class="tab-num">VII</span> ONLINE DUEL</button>
-              <button class="settings-tab-btn" data-tab="audio"><span class="tab-num">VIII</span> AUDIO</button>
+              ${navHtml}
             </nav>
           </aside>
 
@@ -113,11 +101,12 @@ export class UnifiedSettingsModal {
   }
 
   private bindGlobalKeys(): void {
-    window.addEventListener('keydown', (e) => {
+    this.keydownHandler = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && this.isOpen) {
         this.close();
       }
-    });
+    };
+    window.addEventListener('keydown', this.keydownHandler);
   }
 
   public open(): void {
@@ -166,7 +155,7 @@ export class UnifiedSettingsModal {
       config: this.config,
       settingsManager: this.settingsManager,
       profiler: this.profiler,
-      icons: ICONS,
+      icons: UI_ICONS,
       closeModal: () => this.close(),
       renderCurrentTab: () => this.renderCurrentTab(),
       switchTab: (tab: SettingsTabId) => this.switchTab(tab),
@@ -177,38 +166,12 @@ export class UnifiedSettingsModal {
     const ctx = this.getTabContext();
     if (!ctx) return;
 
-    // Highlight active tab header
     const tabBtns = this.modalEl?.querySelectorAll<HTMLButtonElement>('.settings-tab-btn');
     tabBtns?.forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-tab') === this.activeTab);
     });
 
-    switch (this.activeTab) {
-      case 'vfx':
-        renderVfxTab(ctx);
-        break;
-      case 'performance':
-        renderPerformanceTab(ctx);
-        break;
-      case 'graphics':
-        renderGraphicsTab(ctx);
-        break;
-      case 'models':
-        renderModelsTab(ctx);
-        break;
-      case 'gameplay':
-        renderGameplayTab(ctx);
-        break;
-      case 'general':
-        renderGeneralTab(ctx);
-        break;
-      case 'multiplayer':
-        renderMultiplayerTab(ctx);
-        break;
-      case 'audio':
-        renderAudioTab(ctx);
-        break;
-    }
+    SETTINGS_TAB_MAP.get(this.activeTab)?.render(ctx);
   }
 
   /**
@@ -246,6 +209,10 @@ export class UnifiedSettingsModal {
 
   public dispose(): void {
     this.stopTelemetryLoop();
+    if (this.keydownHandler) {
+      window.removeEventListener('keydown', this.keydownHandler);
+      this.keydownHandler = null;
+    }
     this.modalEl?.remove();
   }
 }
