@@ -77,3 +77,15 @@ Specialized domain skills, design references, and scripts are maintained in the 
    - Default sockets for weapon and healing flask are configured in [`src/combat/WeaponSocketConfig.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/combat/WeaponSocketConfig.ts).
    - Visual tuning can be inspected and exported via Window 3 in [`asset-test.html`](file:///c:/Users/hp/projects/app/souls-browser/asset-test.html).
 
+---
+
+## 4. Model Pipeline & Compose-Method Rules (For All Future Agents)
+
+1. **External Model Baking & Single Naming Convention ([`docs/MODEL_PIPELINE.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/MODEL_PIPELINE.md)):**
+   - Models placed into `assets/raw/` are already converted into animated rigs by an external script on **one single naming convention** (`mixamorig:*` + `dyn_*`).
+   - All per-model differences live in `skin.json` metadata; runtime TypeScript code must handle all models through **one unified set of functions** (no runtime renaming, alias fallbacks, or per-model special-case branches).
+2. **Compose-Method & Shared Utilities ([`docs/ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/ARCHITECTURE.md)):**
+   - Keep orchestration/setup/update methods concise (5–20 lines) by extracting well-named helpers and reusing shared modules: [`SpatialMath.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/math/SpatialMath.ts), [`AnimationActionUtils.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/utils/AnimationActionUtils.ts), [`CharacterRigAssembler.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/utils/CharacterRigAssembler.ts), [`QuarksPoolUtils.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/vfx/QuarksPoolUtils.ts), [`AudioEngineContext.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/audio/AudioEngineContext.ts), [`StatusBarView.ts`](file:///c:/Users/hp/projects/app/souls-browser/src/ui/hud/StatusBarView.ts), and [`src/combat/kinematics/`](file:///c:/Users/hp/projects/app/souls-browser/src/combat/KinematicData.ts).
+3. **Access Owner Subsystems Directly:**
+   - Do **not** add forwarding animation/locomotion/weapon shims to `BossCharacter` or `PlayerCharacter`; access `boss.bodyController`, `boss.locomotion`, `boss.weapon`, `boss.combatState` and `player.animator`, `player.combatState` directly.
+
