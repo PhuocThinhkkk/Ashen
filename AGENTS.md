@@ -28,7 +28,8 @@ All project markdown documentation lives under [`docs/`](file:///c:/Users/hp/pro
 **ALWAYS ask the user about the architecture to implement for the next step before writing code** whenever starting a refactor slice, new gameplay/engine module, or multi-file architectural change:
 1. Propose the concrete next slice (target files, module seams, design pattern, config placement, and what existing behavior stays unchanged).
 2. Explicitly ask the user to confirm or adjust the architectural approach for that step before making file edits.
-3. Execute only one focused, reversible slice at a time (`Baseline -> Align on Architecture -> Implement Slice -> Verify Build/Tests/Profiler -> Update docs/ARCHITECTURE.md`).
+3. Execute only one focused, reversible slice at a time (`Baseline -> Align on Architecture -> Implement Slice -> Verify Build/Tests/Profiler -> Update docs/ARCHITECTURE.md & docs/HANDOFF.md`).
+4. **Always Update Handoff & Architecture Docs:** Whenever code, subsystems, configs, or milestone status change, update [`docs/HANDOFF.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/HANDOFF.md) and [`docs/ARCHITECTURE.md`](file:///c:/Users/hp/projects/app/souls-browser/docs/ARCHITECTURE.md) before finishing.
 
 ---
 

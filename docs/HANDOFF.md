@@ -7,6 +7,12 @@
 - All 34 Playwright tests pass 100% across desktop and mobile Chrome (`tests/boss-ai-strafe.spec.ts`, `tests/debug-tools-sandbox.spec.ts`, `tests/combat.spec.ts`).
 
 ### Recent Updates (Dec 2026)
+- **Architecture Cleanup, Compose-Method & 60 FPS Zero-Alloc Refactor (`refactor/architecture-cleanup`, PR #2):**
+  - **Shared Math & Rigging:** Centralized `SpatialMath.ts`, `CharacterRigAssembler.ts`, `AnimationActionUtils.ts`, and `ProceduralTextureUtils.ts`.
+  - **Flat Composition & State+Strategy:** Modularized `PlayerCharacter` (`PlayerCombatState`, `PlayerActionRunner`, frozen `PLAYER_CONFIG`) and `BossCharacter` (`BossActionRunner`, `BossStrafeController`, `BossApproachController`, `BossTurnLayerController`, `BossRepositionLayerController`), and removed forwarding shims in favor of direct owner subsystem access.
+  - **Data-Driven Combat & Cloth:** Split `KinematicData.ts` into `src/combat/kinematics/` with O(1) `Map` lookup, bitmask triggers & curve descriptors in `KinematicCombatController`, shared `SweptBladeTracker`, and frozen `clothProfiles.config.ts` with single-pass landmark discovery in `CloakTrackController`.
+  - **Zero-Alloc VFX, Audio & UI:** Added `QuarksPoolUtils`, `vfxStyles.config.ts`, `FootDustVFX`, idle `EstusHealVFX` light culling, shared GLSL noise & cached attributes in `SlashArcRibbon`, `ArenaEnvironmentLoader`, `AudioEngineContext` + `SfxBufferBank`, `BossMusicVoice` + `BossMusicPresetLoader`, `GameModelSwapCoordinator`, `StatusBarView`, `SETTINGS_TABS`, and `HarnessSceneSetup` (removing `asset-test.ts` DOM monkey-patches).
+  - **Model Pipeline Contract (`docs/MODEL_PIPELINE.md`):** Documented external single-convention baking (`mixamorig:*` + `dyn_*`) and `skin.json` metadata with one unified set of runtime functions.
 - **Multi-Skin Pipeline (`npm run skins:build`, `scripts/build-skins.mjs`, `scripts/generate_skin_metadata.py`, `scripts/render-skin-previews.mjs`, `scripts/process_mixamo.py`):**
   - Organizes raw skins into `assets/raw/models/{players/knight,bosses/titan}/skins/{pub,priv}/<skin_id>/model.glb`, batch-merges shared Mixamo NLA clips preserving `dyn_*` cloth chains & `bone.userData`, calibrates anatomical `skin.json` sockets + `colliderScale`, and renders `512x512` `preview.png` thumbnails (see `docs/SKIN_PIPELINE.md`).
 - **Unified Data-Driven Cloth Physics (`src/utils/CloakTrackController.ts`):**
